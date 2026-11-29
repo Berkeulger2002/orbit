@@ -1,0 +1,35 @@
+/* Yan yana konum korunur; günlük raporun tamamı sayfayla birlikte kayar. */
+.admin-report-split--days .admin-report-split-list .admin-report-split-scroll,
+.admin-report-split--days .admin-report-split-detail {
+  max-height: none;
+  overflow: visible;
+  overscroll-behavior: auto;
+}
+.admin-report-split--days .admin-report-split-list .admin-report-table { min-width: 0; }
+.admin-report-split--days .admin-report-split-detail { overflow-wrap: anywhere; }
+.admin-day-attempt-cards, .admin-day-vote-cards { display: grid; gap: 9px; }
+.admin-day-attempt, .admin-day-vote {
+  padding: 13px 14px; border: 1px solid #dce9e9;
+  border-radius: 12px; background: #f8fbfb;
+}
+.admin-day-attempt-top, .admin-day-vote-top {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.admin-day-rank {
+  padding: 5px 8px; border-radius: 8px; background: #e6f1f1;
+  color: #226473; font-size: .76rem; font-weight: 800;
+}
+.admin-day-user { min-width: 0; flex: 1; overflow-wrap: anywhere; font-size: .78rem; color: #244451; }
+.admin-day-state {
+  padding: 4px 8px; border-radius: 999px;
+  color: #1b7258; background: #e0f3ea; font-size: .72rem; font-weight: 800;
+}
+.admin-day-state--lost { background: #fceae5; color: #ac553a; }
+.admin-day-state--playing { background: #fff2d9; color: #94671e; }
+.admin-day-attempt p, .admin-day-vote p { margin: 9px 0 0; color: #607e87; font-size: .82rem; }
+.admin-day-attempt-meta { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 11px; color: #68838d; font-size: .76rem; }
+.admin-day-attempt-meta strong { color: #244451; }
+.admin-day-vote-top strong { color: #1a5965; }
+.admin-day-vote-top span { min-width: 0; overflow-wrap: anywhere; font-size: .77rem; color: #577783; }
+.admin-day-empty { margin: 0; padding: 16px; border: 1px dashed #bfd4d5;
+  border-radius: 10px; color: #67838d; }

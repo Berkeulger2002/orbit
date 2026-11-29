@@ -1,0 +1,36 @@
+.admin-move-groups { display: grid; gap: 10px; }
+.admin-move-group { border: 1px solid #d8e8e9; border-radius: 14px; background: #fff; overflow: hidden; }
+.admin-move-group[open] { border-color: #9ec5c7; box-shadow: 0 8px 22px rgba(26, 78, 88, .055); }
+.admin-move-group summary {
+  display: flex; align-items: center; gap: 14px; padding: 16px 18px;
+  cursor: pointer; list-style: none;
+}
+.admin-move-group summary::-webkit-details-marker { display: none; }
+.admin-move-group summary:hover { background: #f4f9f9; }
+.admin-move-group summary:focus-visible { outline: 3px solid #66a6ae; outline-offset: -3px; }
+.admin-move-group-person { display: flex; min-width: 0; flex: 1; align-items: center; gap: 12px; }
+.admin-move-group-person > span:last-child { display: grid; min-width: 0; gap: 4px; }
+.admin-move-group-person strong { color: #214250; overflow-wrap: anywhere; font-size: .9rem; }
+.admin-move-group-person small, .admin-move-group-stats small { color: #67838d; font-size: .75rem; }
+.admin-move-avatar { display: grid; place-items: center; flex: 0 0 40px; height: 40px;
+  background: #e4f1f1; color: #216e7b; font-weight: 800; border-radius: 12px; }
+.admin-move-group-stats { display: flex; gap: 24px; color: #1a5563; text-align: center; }
+.admin-move-group-stats > span { display: grid; gap: 3px; white-space: nowrap; }
+.admin-move-chevron { font-size: 1.5rem; color: #4b8991; transition: transform .15s; }
+.admin-move-group[open] .admin-move-chevron { transform: rotate(180deg); }
+.admin-move-timings {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
+  gap: 9px; margin: 0; padding: 16px 18px 18px; list-style: none;
+  border-top: 1px solid #e2ecec; background: #f7fbfa;
+}
+.admin-move-timings li { display: flex; justify-content: space-between; gap: 8px;
+  padding: 10px 12px; border: 1px solid #e1eaea; border-radius: 9px;
+  background: #fff; color: #607e87; font-size: .82rem; }
+.admin-move-timings strong { color: #1d5260; white-space: nowrap; }
+.admin-move-empty { margin: 0; padding: 22px; border: 1px dashed #b8d0d2;
+  border-radius: 12px; color: #607e87; }
+@media (max-width: 640px) {
+  .admin-move-group summary { flex-wrap: wrap; }
+  .admin-move-group-stats { margin-left: 52px; gap: 16px; }
+  .admin-move-chevron { margin-left: auto; }
+}

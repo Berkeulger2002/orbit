@@ -1,0 +1,10 @@
+Orbit matbaa oyun temasi
+
+ZIP'i mevcut orbit-frontend klasorunun icine acin. src klasorundeki mevcut dosyalarin yedegini alin; sonra ayni adli dosyalarin uzerine kopyalayin.
+
+Terminal:
+cd /Users/bundle/IdeaProjects/orbit-backend/orbit-frontend
+unzip -o /indirdiginiz/yol/Orbit_Matbaa_Oyun_Temasi.zip
+npm run build
+
+Backend API adresi proje .env.local ayarindan okunur. Admin sayfasi icin yeni bir tema uygulanmadi.

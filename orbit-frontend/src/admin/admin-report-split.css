@@ -1,0 +1,55 @@
+/* Günlük bölüm ve oyuncu listelerinde bağımsız kaydırma alanları. */
+.admin-report-split {
+  display: grid;
+  grid-template-columns: minmax(0, 55%) minmax(0, 45%);
+  gap: 18px;
+  align-items: start;
+}
+
+.admin-report-split-list,
+.admin-report-split-detail { min-width: 0; }
+
+.admin-report-split-list .admin-report-split-scroll {
+  max-height: min(72vh, 740px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.admin-report-split-list .admin-report-table { min-width: 0; }
+
+.admin-report-split-detail {
+  max-height: min(78vh, 810px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  border: 1px solid #d9e5e6;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.admin-report-split-detail .admin-report-detail { margin: 0; }
+.admin-report-split-detail h3:first-child { margin-top: 0; }
+.admin-report-split .admin-report-table { width: 100%; }
+.admin-report-split .admin-report-table th,
+.admin-report-split .admin-report-table td { padding: 12px 8px; }
+
+/* Bu bilgiler seçilen kaydın sağdaki ayrıntısında da gösterilir. */
+.admin-report-split--days .admin-report-split-list th:nth-child(4),
+.admin-report-split--days .admin-report-split-list td:nth-child(4),
+.admin-report-split--days .admin-report-split-list th:nth-child(5),
+.admin-report-split--days .admin-report-split-list td:nth-child(5),
+.admin-report-split--players .admin-report-split-list th:nth-child(5),
+.admin-report-split--players .admin-report-split-list td:nth-child(5),
+.admin-report-split--players .admin-report-split-list th:nth-child(6),
+.admin-report-split--players .admin-report-split-list td:nth-child(6) {
+  display: none;
+}
+
+.admin-report-split--players .admin-report-id {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1050px) {
+  .admin-report-split { grid-template-columns: minmax(0, 1fr); }
+  .admin-report-split-list .admin-report-split-scroll { max-height: 48vh; }
+  .admin-report-split-detail { max-height: none; }
+}
