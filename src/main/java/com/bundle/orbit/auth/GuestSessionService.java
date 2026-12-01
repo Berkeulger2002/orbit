@@ -1,6 +1,10 @@
 package com.bundle.orbit.auth;
 
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.index.Index;
+import org.springframework.data.mongodb.core.index.IndexOperations;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.http.HttpStatus;
@@ -17,7 +21,7 @@ import java.util.HexFormat;
 import java.util.UUID;
 
 @Service
-public class GuestSessionService {
+public class GuestSessionService implements ApplicationRunner {
 
     private static final int TOKEN_BYTES = 32;
     private static final Duration SESSION_LIFETIME = Duration.ofDays(180);
@@ -27,6 +31,19 @@ public class GuestSessionService {
 
     public GuestSessionService(MongoTemplate mongoTemplate) {
         this.mongoTemplate = mongoTemplate;
+    }
+
+    @Override
+    public void run(org.springframework.boot.ApplicationArguments args) {
+        IndexOperations indexes = mongoTemplate.indexOps(GuestSessionDocument.class);
+        indexes.createIndex(new Index()
+                .on("tokenHash", Sort.Direction.ASC)
+                .unique()
+                .named("guest_token_hash_unique"));
+        indexes.createIndex(new Index()
+                .on("expiresAt", Sort.Direction.ASC)
+                .expire(Duration.ZERO)
+                .named("guest_session_expiry"));
     }
 
     public IssuedSession create() {

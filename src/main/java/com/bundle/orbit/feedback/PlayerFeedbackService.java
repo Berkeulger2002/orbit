@@ -80,14 +80,15 @@ public class PlayerFeedbackService {
                 Criteria.where("userId").is(userId)
                         .and("date").is(date)
                         .and("puzzleId").is(puzzleId)
-                        .and("status").in(
+                        .and("retryNumber").is(0)
+                        .and("result.status").in(
                                 "SOLVED",
                                 "SOLVED_EXTRA",
                                 "LOST"
                         )
         );
 
-        if (!mongoTemplate.exists(attemptQuery, "attempts")) {
+        if (!mongoTemplate.exists(attemptQuery, "player-runs")) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Bu oyun için tamamlanmış bir oyuncu kaydı bulunamadı."

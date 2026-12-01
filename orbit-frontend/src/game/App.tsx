@@ -26,7 +26,9 @@ import {
   type Outcome,
 } from './game.ts';
 import {
+  claimExtraMoves,
   clearDemo,
+  extraMovesClaimed,
   loadProgress,
   loadSession,
   saveProgress,
@@ -367,14 +369,16 @@ export default function App() {
               saved.retryNumber,
               saved.swaps,
               saved.outcome,
-              duration
+              duration,
+              saved.extraMoves ?? 0
           )
           : await submitResult(
               day,
               session,
               saved.swaps,
               saved.outcome,
-              duration
+              duration,
+              saved.extraMoves ?? 0
           );
 
       const updated = {
@@ -530,12 +534,12 @@ export default function App() {
       level && progress
           ? Math.max(
               0,
-              level.budget - progress.swaps.length
+              level.budget + (progress.extraMoves ?? 0) - progress.swaps.length
           )
           : 0;
 
   function chooseCell(id: number) {
-    if (!level || !progress || progress.outcome) {
+    if (!level || !progress || progress.outcome || progress.offerPending) {
       return;
     }
 
@@ -585,17 +589,21 @@ export default function App() {
         nextLetters
     );
 
-    const outcome: Outcome | null =
-        isSolved(level, nextLetters)
-            ? 'SOLVED'
-            : swaps.length === level.budget
-                ? 'LOST'
-                : null;
+    const solved = isSolved(level, nextLetters);
+    const budgetExhausted = swaps.length ===
+        level.budget + (progress.extraMoves ?? 0);
+    const offerPending = !solved && budgetExhausted &&
+        !progress.extraMoves &&
+        !extraMovesClaimed(level, isDemo ? 'demo' : loadSession()?.userId ?? 'guest');
+    const outcome: Outcome | null = solved
+        ? progress.extraMoves ? 'SOLVED_EXTRA' : 'SOLVED'
+        : budgetExhausted && !offerPending ? 'LOST' : null;
 
     const next = {
       ...progress,
       swaps,
       outcome,
+      offerPending,
       finishedAt: outcome
           ? Date.now()
           : null,
@@ -651,16 +659,42 @@ export default function App() {
     setProgress(next);
 
     setNotice(
-        outcome === 'SOLVED'
+        outcome === 'SOLVED' || outcome === 'SOLVED_EXTRA'
             ? 'Harika! Bulmaca çözüldü.'
-            : outcome === 'LOST'
+            : offerPending
+                ? 'Hamlelerin bitti. Ek hamle seçeneğini kullanabilirsin.'
+                : outcome === 'LOST'
                 ? 'Hamlelerin bitti.'
-                : `${letters[selected]} ile ${letters[id]} yer değiştirdi. ${level.budget - swaps.length} hamle kaldı.`
+                : `${letters[selected]} ile ${letters[id]} yer değiştirdi. ${level.budget + (progress.extraMoves ?? 0) - swaps.length} hamle kaldı.`
     );
 
     if (outcome) {
       void syncResult(level, next);
     }
+  }
+
+  function acceptExtraMoves() {
+    if (!level || !progress?.offerPending) return;
+    claimExtraMoves(level, isDemo ? 'demo' : loadSession()?.userId ?? 'guest');
+    const next: Progress = { ...progress, extraMoves: 3, offerPending: false };
+    saveProgress(level, next);
+    setProgress(next);
+    setNotice('3 ek hamle kazandın. Oyuna devam et!');
+  }
+
+  function declineExtraMoves() {
+    if (!level || !progress?.offerPending) return;
+    const next: Progress = {
+      ...progress,
+      offerPending: false,
+      outcome: 'LOST',
+      finishedAt: Date.now(),
+      synced: isDemo,
+    };
+    saveProgress(level, next);
+    setProgress(next);
+    setNotice('Hamlelerin bitti.');
+    if (!isDemo) void syncResult(level, next);
   }
 
   async function openStats() {
@@ -926,7 +960,7 @@ export default function App() {
                         }
                         selected={selected}
                         onCell={
-                          progress.outcome
+                          progress.outcome || progress.offerPending
                               ? undefined
                               : chooseCell
                         }
@@ -965,7 +999,7 @@ export default function App() {
                           </button>
                       )}
 
-                  {!progress.outcome ? (
+                  {!progress.outcome && !progress.offerPending ? (
                       <div
                           className={
                               `print-moves ` +
@@ -1058,7 +1092,9 @@ export default function App() {
                         <p>
                           {progress.outcome === 'LOST'
                               ? 'Hamleler bitti. Yukarıda çözümü görebilirsin.'
-                              : `${progress.swaps.length} hamlede çözdün · ${movesLeft} hamle kaldı`}
+                              : progress.outcome === 'SOLVED_EXTRA'
+                                  ? `${progress.swaps.length} hamlede ek hakla çözdün · puan 0`
+                                  : `${progress.swaps.length} hamlede çözdün · ${movesLeft} hamle kaldı`}
                         </p>
 
                         <p className="par-note">
@@ -1188,6 +1224,32 @@ export default function App() {
               </>
           ) : null}
         </main>
+
+        {level && progress?.offerPending && (
+            <div className="modal-backdrop reward-backdrop">
+              <section className="modal reward-modal" role="dialog" aria-modal="true"
+                  aria-labelledby="reward-title" aria-describedby="reward-description">
+                <div className="reward-icon" aria-hidden="true">+3</div>
+                <span className="reward-eyebrow">HAMLE HAKKI BİTTİ</span>
+                <h2 id="reward-title">Bir şans daha?</h2>
+                <p id="reward-description">
+                  {isDemo ? 'Örnek oyuna' : 'Bu oyuna'} 3 hamle ekleyip kaldığın yerden devam edebilirsin.
+                </p>
+                <button type="button" className="primary-button reward-action"
+                    onClick={acceptExtraMoves} autoFocus>
+                  Reklam ile +3 hamle kazan
+                </button>
+                <button type="button" className="secondary-button reward-action"
+                    disabled aria-disabled="true" title="Premium henüz kullanılabilir değil">
+                  Premium al <span className="reward-soon">Yakında</span>
+                </button>
+                <p className="reward-footnote">Reklam videosu henüz eklenmedi; butona basınca haklar hemen yüklenir.</p>
+                <button type="button" className="reward-decline" onClick={declineExtraMoves}>
+                  Şimdilik bitir
+                </button>
+              </section>
+            </div>
+        )}
 
         {!isDemo &&
             level &&

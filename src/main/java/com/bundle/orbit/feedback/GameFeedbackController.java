@@ -1,7 +1,7 @@
 package com.bundle.orbit.feedback;
 
 import com.bundle.orbit.attempt.AttemptDocument;
-import com.bundle.orbit.attempt.AttemptRepository;
+import com.bundle.orbit.attempt.persistence.AttemptRepository;
 import com.bundle.orbit.auth.GuestAuthorizationService;
 import org.bson.Document;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
@@ -30,10 +30,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.bundle.orbit.admin.infrastructure.AdminAccessFilter;
+
 @RestController
 public class GameFeedbackController {
 
-    private static final String COLLECTION = "game-feedback";
+    private static final String COLLECTION = "player-runs";
     private static final Set<String> GOOD_TAGS = Set.of(
             "INTERESTING", "INFORMATIVE", "FLUENT", "EDUCATIONAL", "FUN", "EASY"
     );
@@ -90,25 +92,26 @@ public class GameFeedbackController {
 
         Instant now = Instant.now();
         Update update = new Update()
-                .setOnInsert("userId", request.userId())
-                .setOnInsert("date", request.date())
-                .setOnInsert("puzzleId", request.puzzleId())
-                .setOnInsert("createdAt", now)
-                .set("rating", request.rating())
-                .set("updatedAt", now);
+                .set("feedback.rating", request.rating())
+                .set("feedback.updatedAt", now);
 
-        if (previous == null || !request.rating().equals(previous.getString("rating"))) {
-            update.set("tags", List.of());
+        Document previousFeedback = previous == null ? null : previous.get("feedback", Document.class);
+        if (previousFeedback == null || !request.rating().equals(previousFeedback.getString("rating"))) {
+            update.set("feedback.tags", List.of());
         }
 
         Document saved = mongoTemplate.findAndModify(
-                keyQuery(request.userId(), request.date()),
+                new Query(Criteria.where("_id").is(key(request.userId(), request.date()))
+                        .and("puzzleId").is(request.puzzleId())
+                        .and("result.verified").is(true)),
                 update,
-                FindAndModifyOptions.options().upsert(true).returnNew(true),
+                FindAndModifyOptions.options().returnNew(true),
                 Document.class,
                 COLLECTION
         );
 
+        if (saved == null) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Oyuncunun doğrulanmış kaydı bulunamadı.");
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(state(saved));
     }
@@ -126,13 +129,14 @@ public class GameFeedbackController {
 
         Document previous = find(request.userId(), request.date());
         ensureSamePuzzle(previous, request.puzzleId());
-        if (previous == null || previous.getString("rating") == null) {
+        Document previousFeedback = previous == null ? null : previous.get("feedback", Document.class);
+        if (previousFeedback == null || previousFeedback.getString("rating") == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Önce İyiydi veya Olmamış seç.");
         }
 
         List<String> tags = request.tags();
-        String rating = previous.getString("rating");
+        String rating = previousFeedback.getString("rating");
         Set<String> allowed = "GOOD".equals(rating) ? GOOD_TAGS : BAD_TAGS;
         if (tags == null || tags.size() > allowed.size()
                 || tags.stream().anyMatch(tag -> tag == null || !allowed.contains(tag))
@@ -143,8 +147,9 @@ public class GameFeedbackController {
         Document saved = mongoTemplate.findAndModify(
                 new Query(Criteria.where("_id").is(key(request.userId(), request.date()))
                         .and("puzzleId").is(request.puzzleId())
-                        .and("rating").is(rating)),
-                new Update().set("tags", List.copyOf(tags)).set("updatedAt", Instant.now()),
+                        .and("feedback.rating").is(rating)),
+                new Update().set("feedback.tags", List.copyOf(tags))
+                        .set("feedback.updatedAt", Instant.now()),
                 FindAndModifyOptions.options().returnNew(true),
                 Document.class,
                 COLLECTION
@@ -162,7 +167,8 @@ public class GameFeedbackController {
     public ResponseEntity<DailyFeedback> forAdmin(@RequestParam String date) {
         validateDate(date);
         List<Document> saved = mongoTemplate.find(
-                new Query(Criteria.where("date").is(date)),
+                new Query(Criteria.where("date").is(date)
+                        .and("feedback.rating").exists(true)),
                 Document.class,
                 COLLECTION
         );
@@ -173,11 +179,12 @@ public class GameFeedbackController {
         List<FeedbackRow> items = new ArrayList<>();
 
         for (Document item : saved) {
-            String rating = item.getString("rating");
+            Document feedback = item.get("feedback", Document.class);
+            String rating = feedback.getString("rating");
             if ("GOOD".equals(rating)) good++;
             if ("BAD".equals(rating)) bad++;
 
-            List<String> tags = readTags(item);
+            List<String> tags = readTags(feedback);
             for (String tag : tags) tagCounts.merge(tag, 1L, Long::sum);
 
             items.add(new FeedbackRow(
@@ -236,13 +243,14 @@ public class GameFeedbackController {
     }
 
     private String key(String userId, String date) {
-        return userId + ":" + date;
+        return userId + ":" + date + ":0";
     }
 
     private FeedbackState state(Document saved) {
-        return saved == null
+        Document feedback = saved == null ? null : saved.get("feedback", Document.class);
+        return feedback == null
                 ? new FeedbackState(null, List.of())
-                : new FeedbackState(saved.getString("rating"), readTags(saved));
+                : new FeedbackState(feedback.getString("rating"), readTags(feedback));
     }
 
     private List<String> readTags(Document saved) {

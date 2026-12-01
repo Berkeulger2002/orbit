@@ -10,6 +10,8 @@ export type Progress = {
   synced: boolean;
   verified?: boolean;
   retryNumber?: number;
+  extraMoves?: 0 | 3;
+  offerPending?: boolean;
 };
 
 function read<T>(key: string): T | null {
@@ -30,14 +32,37 @@ export function loadProgress(level: Level): Progress | null {
     if (!Array.isArray(swap) || swap.length !== 2 || !canSwap(level, letters, swap[0], swap[1])) return null;
     letters = applySwap(letters, swap[0], swap[1]);
   }
-  if (stored.swaps.length > level.budget || (stored.outcome === 'SOLVED' && !isSolved(level, letters))
-    || (stored.outcome === 'LOST' && (isSolved(level, letters) || stored.swaps.length !== level.budget))) return null;
+  const extra = stored.extraMoves ?? 0;
+  if ((extra !== 0 && extra !== 3) || stored.swaps.length > level.budget + extra
+    || (stored.offerPending && (extra !== 0 || stored.outcome !== null
+      || stored.swaps.length !== level.budget || isSolved(level, letters)))
+    || (stored.outcome === 'SOLVED' && (extra !== 0 || !isSolved(level, letters)))
+    || (stored.outcome === 'SOLVED_EXTRA' && (extra !== 3 || !isSolved(level, letters)))
+    || (stored.outcome === 'LOST' && (isSolved(level, letters)
+      || stored.swaps.length !== level.budget + extra))) return null;
   return stored;
+}
+
+function rewardKey(level: Level, userId: string): string {
+  return `orbit:v1:extra:${userId}:${level.date}`;
+}
+
+export function extraMovesClaimed(level: Level, userId: string): boolean {
+  try { return localStorage.getItem(rewardKey(level, userId)) === '1'; }
+  catch { return false; }
+}
+
+export function claimExtraMoves(level: Level, userId: string): void {
+  try { localStorage.setItem(rewardKey(level, userId), '1'); }
+  catch { /* Oyun yine oynanabilir. */ }
 }
 
 export function saveProgress(level: Level, progress: Progress): void { write(dayKey(level), progress); }
 export function clearDemo(level: Level): void {
-  try { localStorage.removeItem(dayKey(level)); } catch { /* Ignore. */ }
+  try {
+    localStorage.removeItem(dayKey(level));
+    localStorage.removeItem(rewardKey(level, 'demo'));
+  } catch { /* Ignore. */ }
 }
 export function loadSession(): Session | null {
   const session = read<Session>('orbit:v1:guest');

@@ -274,6 +274,8 @@ export default function AdminDashboard({ token, onTokenChange }: {
       {selected && <>
         <div style={box}><strong>{selected.date} · #{selected.puzzleId} · sürüm {selected.revision}</strong>
           <p style={muted}>Durum: {selected.status} · şablon: {selected.templateId} · par: {selected.par} · hak: {selected.budget}</p>
+          {Array.isArray(selected.cells) && Array.isArray(selected.words) &&
+          Array.isArray(selected.solution) && Array.isArray(selected.start) ? <>
           <div style={{ display: 'grid', gridTemplateColumns: `repeat(${selected.cols}, 42px)`, gap: 4,
             justifyContent: 'center', margin: '18px 0' }} aria-label="Bölüm tahtası">
             {Array.from({ length: selected.cols * selected.rows }, (_, i) => {
@@ -287,6 +289,9 @@ export default function AdminDashboard({ token, onTokenChange }: {
           <p style={muted}>Kelimeler: {selected.words.map(word =>
               `${word.dir === 'H' ? 'Yatay' : 'Dikey'} ${word.cells.map(id => selected.solution[id]).join('')}`).join(' · ')}</p>
           <p style={muted}>Başlangıç: {selected.start.join(' ')}</p>
+          </> : <p role="status" style={muted}>
+            Tahta önizlemesi için backend'i yeniden başlatıp raporu yenile.
+          </p>}
         </div>
         <h3>O günün denemeleri ({attempts.length})</h3>
         <div className="admin-day-attempt-cards">

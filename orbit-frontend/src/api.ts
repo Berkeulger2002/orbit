@@ -139,7 +139,8 @@ export const submitResult = (
     session: Session,
     swaps: number[][],
     outcome: Outcome,
-    durationSec: number
+    durationSec: number,
+    extraMoves: 0 | 3 = 0
 ) =>
     request<ResultResponse>(
         '/api/result',
@@ -150,7 +151,7 @@ export const submitResult = (
           puzzleId: level.puzzleId,
           revision: level.revision,
           swaps,
-          extraMoves: 0,
+          extraMoves,
           outcome,
           durationSec,
           platform: 'web',
@@ -178,7 +179,8 @@ export const submitRetry = (
     retryNumber: number,
     swaps: number[][],
     outcome: Outcome,
-    durationSec: number
+    durationSec: number,
+    extraMoves: 0 | 3 = 0
 ) =>
     request<ResultResponse>(
         '/api/retry/result',
@@ -190,6 +192,7 @@ export const submitRetry = (
           revision: level.revision,
           retryNumber,
           swaps,
+          extraMoves,
           outcome,
           durationSec,
         },

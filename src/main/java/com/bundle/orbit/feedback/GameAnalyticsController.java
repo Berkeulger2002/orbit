@@ -1,12 +1,12 @@
 package com.bundle.orbit.feedback;
 
 import com.bundle.orbit.attempt.AttemptDocument;
-import com.bundle.orbit.attempt.AttemptRepository;
-import com.bundle.orbit.attempt.PlayerRunProjection;
+import com.bundle.orbit.attempt.persistence.AttemptRepository;
+import com.bundle.orbit.attempt.persistence.PlayerRunProjection;
 import com.bundle.orbit.auth.GuestAuthorizationService;
 import com.bundle.orbit.level.LevelDocument;
 import com.bundle.orbit.level.LevelPayload;
-import com.bundle.orbit.level.LevelRepository;
+import com.bundle.orbit.level.persistence.LevelRepository;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import org.bson.Document;
 import org.springframework.data.domain.Sort;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -37,13 +36,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.bundle.orbit.admin.infrastructure.AdminAccessFilter;
+
 @CrossOrigin(origins = "http://localhost:5173")
 @RestController
 public class GameAnalyticsController {
-    private static final String EVENTS = "game-analytics-events";
-    private static final String MOVES = "game-analytics-moves";
-    private static final String SCORES = "game-analytics-excitement";
-    private static final String RETRIES = "retry-runs";
+    private static final String PLAYER_RUNS = "player-runs";
 
     private final MongoTemplate mongo;
     private final AttemptRepository attempts;
@@ -218,13 +216,7 @@ public class GameAnalyticsController {
                 .append("type", request.type())
                 .append("occurredAt", occurredAt)
                 .append("receivedAt", Instant.now());
-
-        try {
-            mongo.insert(event, EVENTS);
-            projection.completedWords(event);
-        } catch (DuplicateKeyException alreadyRecorded) {
-            // Aynı ağ isteği tekrar gönderilirse ikinci kez sayma.
-        }
+        projection.completedWords(event);
 
         return ResponseEntity.noContent().build();
     }
@@ -266,12 +258,7 @@ public class GameAnalyticsController {
                 .append("moveIndex", request.moveIndex())
                 .append("elapsedMs", request.elapsedMs())
                 .append("occurredAt", occurredAt);
-        try {
-            mongo.insert(event, MOVES);
-            projection.move(event);
-        } catch (DuplicateKeyException alreadyRecorded) {
-            // Aynı hamle bağlantı yenilemesinde iki kez sayılmasın.
-        }
+        projection.move(event);
         return ResponseEntity.noContent().build();
     }
 
@@ -289,18 +276,16 @@ public class GameAnalyticsController {
         );
 
         Document saved = mongo.findById(
-                scoreKey(userId, date, puzzleId, retryNumber),
-                Document.class,
-                SCORES
-        );
+                runKey(userId, date, retryNumber), Document.class, PLAYER_RUNS);
+        Document rating = saved == null ? null : saved.get("rating", Document.class);
 
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(saved == null
+                .body(rating == null
                         ? new ScoreState(null, null)
                         : new ScoreState(
-                        saved.getInteger("excitement"),
-                        saved.getInteger("difficulty")
+                        rating.getInteger("excitement"),
+                        rating.getInteger("difficulty")
                 ));
     }
 
@@ -331,36 +316,24 @@ public class GameAnalyticsController {
         Instant now = Instant.now();
 
         Document saved = mongo.findAndModify(
-                Query.query(Criteria.where("_id").is(
-                        scoreKey(
-                                request.userId(),
-                                request.date(),
-                                request.puzzleId(),
-                                request.retryNumber()
-                        )
-                )),
-                new Update()
-                        .setOnInsert("userId", request.userId())
-                        .setOnInsert("date", request.date())
-                        .setOnInsert("puzzleId", request.puzzleId())
-                        .setOnInsert("retryNumber", request.retryNumber())
-                        .setOnInsert("createdAt", now)
-                        .set("excitement", request.excitement())
-                        .set("difficulty", request.difficulty())
-                        .set("updatedAt", now),
-                FindAndModifyOptions.options()
-                        .upsert(true)
-                        .returnNew(true),
-                Document.class,
-                SCORES
-        );
-        projection.rating(saved);
+                Query.query(Criteria.where("_id")
+                        .is(runKey(request.userId(), request.date(), request.retryNumber()))
+                        .and("puzzleId").is(request.puzzleId())
+                        .and("result.verified").is(true)),
+                new Update().set("rating.excitement", request.excitement())
+                        .set("rating.difficulty", request.difficulty())
+                        .set("rating.updatedAt", now),
+                FindAndModifyOptions.options().returnNew(true),
+                Document.class, PLAYER_RUNS);
+        if (saved == null) throw new ResponseStatusException(
+                HttpStatus.CONFLICT, "Oyuncunun doğrulanmış kaydı bulunamadı.");
+        Document rating = saved.get("rating", Document.class);
 
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(new ScoreState(
-                        saved.getInteger("excitement"),
-                        saved.getInteger("difficulty")
+                        rating.getInteger("excitement"),
+                        rating.getInteger("difficulty")
                 ));
     }
 
@@ -372,29 +345,27 @@ public class GameAnalyticsController {
         checkDate(date);
 
         Query day = Query.query(Criteria.where("date").is(date));
-        long starts = mongo.count(day, "attempts") + mongo.count(day, RETRIES);
+        long starts = mongo.count(day, PLAYER_RUNS);
         Query completed = Query.query(Criteria.where("date").is(date)
-                .and("verified").is(true)
-                .and("status").in("SOLVED", "SOLVED_EXTRA", "LOST"));
-        long finished = mongo.count(completed, "attempts")
-                + mongo.count(completed, RETRIES);
+                .and("result.verified").is(true)
+                .and("result.status").in("SOLVED", "SOLVED_EXTRA", "LOST"));
+        long finished = mongo.count(completed, PLAYER_RUNS);
 
-        Document scoreTotals = mongo.getCollection(SCORES).aggregate(List.of(
-                new Document("$match", new Document("date", date)
-                        .append("excitement", new Document("$type", "number"))
-                        .append("difficulty", new Document("$type", "number"))),
+        Document rated = new Document("date", date)
+                .append("rating.excitement", new Document("$type", "number"))
+                .append("rating.difficulty", new Document("$type", "number"));
+        Document scoreTotals = mongo.getCollection(PLAYER_RUNS).aggregate(List.of(
+                new Document("$match", rated),
                 new Document("$group", new Document("_id", null)
                         .append("responses", new Document("$sum", 1))
-                        .append("excitementSum", new Document("$sum", "$excitement"))
-                        .append("difficultySum", new Document("$sum", "$difficulty")))
+                        .append("excitementSum", new Document("$sum", "$rating.excitement"))
+                        .append("difficultySum", new Document("$sum", "$rating.difficulty")))
         )).first();
         long responses = number(scoreTotals, "responses");
         Map<Integer, Long> distribution = new HashMap<>();
-        for (Document row : mongo.getCollection(SCORES).aggregate(List.of(
-                new Document("$match", new Document("date", date)
-                        .append("excitement", new Document("$type", "number"))
-                        .append("difficulty", new Document("$type", "number"))),
-                new Document("$group", new Document("_id", "$excitement")
+        for (Document row : mongo.getCollection(PLAYER_RUNS).aggregate(List.of(
+                new Document("$match", rated),
+                new Document("$group", new Document("_id", "$rating.excitement")
                         .append("count", new Document("$sum", 1)))
         ))) {
             distribution.put(((Number) row.get("_id")).intValue(),
@@ -402,25 +373,28 @@ public class GameAnalyticsController {
         }
 
         Map<Integer, Long> wordCounts = new HashMap<>();
-        for (Document row : mongo.getCollection(EVENTS).aggregate(List.of(
+        for (Document row : mongo.getCollection(PLAYER_RUNS).aggregate(List.of(
                 new Document("$match", new Document("date", date)),
-                new Document("$unwind", "$wordIds"),
-                new Document("$group", new Document("_id", "$wordIds")
+                new Document("$unwind", "$completedWords"),
+                new Document("$unwind", "$completedWords.wordIds"),
+                new Document("$group", new Document("_id", "$completedWords.wordIds")
                         .append("count", new Document("$sum", 1)))
         ))) {
             wordCounts.put(((Number) row.get("_id")).intValue(),
                     number(row, "count"));
         }
 
-        Document moveTotals = mongo.getCollection(MOVES).aggregate(List.of(
+        Document moveTotals = mongo.getCollection(PLAYER_RUNS).aggregate(List.of(
                 new Document("$match", new Document("date", date)
-                        .append("elapsedMs", new Document("$type", "number"))),
+                        .append("moves.0", new Document("$exists", true))),
+                new Document("$unwind", "$moves"),
+                new Document("$match", new Document("moves.elapsedMs", new Document("$type", "number"))),
                 new Document("$group", new Document("_id", null)
                         .append("count", new Document("$sum", 1))
-                        .append("totalMs", new Document("$sum", "$elapsedMs"))
+                        .append("totalMs", new Document("$sum", "$moves.elapsedMs"))
                         .append("slow", new Document("$sum", new Document("$cond",
                                 List.of(new Document("$gte",
-                                        List.of("$elapsedMs", 20_000)), 1, 0)))))
+                                        List.of("$moves.elapsedMs", 20_000)), 1, 0)))))
         )).first();
         long moveCount = number(moveTotals, "count");
         return ResponseEntity.ok()
@@ -457,21 +431,22 @@ public class GameAnalyticsController {
         checkDate(date);
         checkPage(page, size);
         Criteria criteria = Criteria.where("date").is(date)
-                .and("excitement").exists(true)
-                .and("difficulty").exists(true);
+                .and("rating.excitement").exists(true)
+                .and("rating.difficulty").exists(true);
         Query query = Query.query(criteria)
-                .with(Sort.by(Sort.Direction.DESC, "updatedAt", "_id"))
+                .with(Sort.by(Sort.Direction.DESC, "rating.updatedAt", "_id"))
                 .skip((long) page * size).limit(size);
-        List<ScoreRow> rows = mongo.find(query, Document.class, SCORES)
-                .stream().map(row -> new ScoreRow(
-                        row.getString("userId"),
-                        row.getInteger("puzzleId", 0),
-                        row.getInteger("retryNumber", 0),
-                        row.getInteger("excitement", 0),
-                        row.getInteger("difficulty", 0),
-                        instantText(row.get("updatedAt"))
-                )).toList();
-        long total = mongo.count(Query.query(criteria), SCORES);
+        List<ScoreRow> rows = mongo.find(query, Document.class, PLAYER_RUNS)
+                .stream().map(row -> {
+                    Document rating = row.get("rating", Document.class);
+                    return new ScoreRow(row.getString("userId"),
+                            row.getInteger("puzzleId", 0),
+                            row.getInteger("retryNumber", 0),
+                            rating.getInteger("excitement", 0),
+                            rating.getInteger("difficulty", 0),
+                            instantText(rating.get("updatedAt")));
+                }).toList();
+        long total = mongo.count(Query.query(criteria), PLAYER_RUNS);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(new ScorePage(rows, total, page, size));
     }
@@ -485,24 +460,36 @@ public class GameAnalyticsController {
     ) {
         checkDate(date);
         checkPage(page, size);
-        Criteria criteria = Criteria.where("date").is(date)
-                .and("elapsedMs").exists(true);
+        Document match = new Document("date", date)
+                .append("moves.0", new Document("$exists", true));
         if (userId != null && !userId.isBlank()) {
-            criteria.and("userId").is(userId.trim());
+            match.append("userId", userId.trim());
         }
-        Query query = Query.query(criteria)
-                .with(Sort.by(Sort.Direction.DESC, "occurredAt", "_id"))
-                .skip((long) page * size).limit(size);
-        List<MoveRow> rows = mongo.find(query, Document.class, MOVES)
-                .stream().map(row -> new MoveRow(
-                        row.getString("userId"),
-                        row.getInteger("puzzleId", 0),
-                        row.getInteger("retryNumber", 0),
-                        row.getInteger("moveIndex", 0),
-                        ((Number) row.get("elapsedMs")).longValue(),
-                        instantText(row.get("occurredAt"))
-                )).toList();
-        long total = mongo.count(Query.query(criteria), MOVES);
+        List<Document> base = List.of(
+                new Document("$match", match),
+                new Document("$unwind", "$moves"),
+                new Document("$match", new Document("moves.elapsedMs",
+                        new Document("$type", "number"))));
+        List<Document> countStages = new ArrayList<>(base);
+        countStages.add(new Document("$count", "total"));
+        Document counted = mongo.getCollection(PLAYER_RUNS)
+                .aggregate(countStages).first();
+        long total = number(counted, "total");
+        List<Document> pageStages = new ArrayList<>(base);
+        pageStages.add(new Document("$sort", new Document("moves.occurredAt", -1)
+                .append("_id", -1).append("moves.index", -1)));
+        pageStages.add(new Document("$skip", (long) page * size));
+        pageStages.add(new Document("$limit", size));
+        List<MoveRow> rows = new ArrayList<>();
+        for (Document row : mongo.getCollection(PLAYER_RUNS).aggregate(pageStages)) {
+            Document move = row.get("moves", Document.class);
+            rows.add(new MoveRow(row.getString("userId"),
+                    row.getInteger("puzzleId", 0),
+                    row.getInteger("retryNumber", 0),
+                    move.getInteger("index", 0),
+                    ((Number) move.get("elapsedMs")).longValue(),
+                    instantText(move.get("occurredAt"))));
+        }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(new MovePage(rows, total, page, size));
     }
@@ -558,22 +545,24 @@ public class GameAnalyticsController {
         Document retry = mongo.findById(
                 userId + ":" + date + ":" + retryNumber,
                 Document.class,
-                RETRIES
+                PLAYER_RUNS
         );
+        Document result = retry == null ? null : retry.get("result", Document.class);
 
         if (retry == null
                 || !userId.equals(retry.getString("userId"))
                 || !date.equals(retry.getString("date"))
                 || retry.getInteger("puzzleId", 0) != puzzleId
-                || !Boolean.TRUE.equals(retry.getBoolean("verified"))
-                || !isTerminal(retry.getString("status"))) {
+                || result == null
+                || !Boolean.TRUE.equals(result.getBoolean("verified"))
+                || !isTerminal(result.getString("status"))) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Doğrulanmış tekrar sonucu bulunamadı."
             );
         }
 
-        List<?> rawSwaps = retry.getList(
+        List<?> rawSwaps = result.getList(
                 "swaps", List.class
         );
 
@@ -680,14 +669,8 @@ public class GameAnalyticsController {
         }
     }
 
-    private String scoreKey(
-            String userId,
-            String date,
-            int puzzleId,
-            int retryNumber
-    ) {
-        return userId + ":" + date + ":"
-                + puzzleId + ":" + retryNumber;
+    private String runKey(String userId, String date, int retryNumber) {
+        return userId + ":" + date + ":" + retryNumber;
     }
 
     private ResponseStatusException bad(String message) {
