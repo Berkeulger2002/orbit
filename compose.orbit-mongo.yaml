@@ -1,0 +1,12 @@
+services:
+  orbit-mongo-rs:
+    image: mongo:7.0
+    container_name: orbit-mongo-rs
+    command: ["mongod", "--replSet", "rsOrbit", "--bind_ip_all"]
+    ports:
+      - "127.0.0.1:27019:27017"
+    volumes:
+      - orbit_mongo_rs_data:/data/db
+
+volumes:
+  orbit_mongo_rs_data:
