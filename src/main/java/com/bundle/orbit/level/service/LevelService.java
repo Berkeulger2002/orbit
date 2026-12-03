@@ -1,5 +1,7 @@
 package com.bundle.orbit.level.service;
 
+import com.bundle.orbit.config.GameTime;
+import com.bundle.orbit.config.GameDateWindow;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -17,7 +19,7 @@ import com.bundle.orbit.level.LevelPayload;
 @Service
 public class LevelService {
 
-    private static final ZoneId GAME_ZONE = ZoneId.of("Europe/Istanbul");
+    private static final ZoneId GAME_ZONE = GameTime.ZONE;
 
     private final LevelRepository repository;
 
@@ -26,21 +28,26 @@ public class LevelService {
     }
 
     public ServedLevel today(String langCode) {
-        return load(null, langCode);
+        return load(null, langCode, false);
     }
 
     public ServedLevel forDate(LocalDate date, String langCode) {
-        return load(date, langCode);
+        return load(date, langCode, false);
     }
 
-    private ServedLevel load(LocalDate requestedDate, String langCode) {
+    public ServedLevel forArchiveDate(LocalDate date, String langCode) {
+        return load(date, langCode, true);
+    }
+
+    private ServedLevel load(LocalDate requestedDate, String langCode,
+            boolean archive) {
         Instant now = Instant.now();
         LocalDate today = now.atZone(GAME_ZONE).toLocalDate();
 
         LocalDate date = requestedDate == null ? today : requestedDate;
 
-        if (!"tr".equals(langCode)
-                || date.isAfter(today)) {
+        if (!"tr".equals(langCode) || date.isAfter(today)
+                || (!archive && !GameDateWindow.isDailyDate(date, today))) {
             throw new NoLevelException();
         }
 

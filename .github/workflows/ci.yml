@@ -1,0 +1,45 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: orbit-frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: MongoDB replica set
+        run: |
+          docker compose -f compose.orbit-mongo.yaml up -d
+          for i in $(seq 1 30); do
+            if docker exec orbit-mongo-rs mongosh --quiet --eval 'db.adminCommand({ping:1})' >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec orbit-mongo-rs mongosh --quiet --eval 'rs.initiate({_id:"rsOrbit",members:[{_id:0,host:"localhost:27017"}]})'
+          for i in $(seq 1 30); do
+            if docker exec orbit-mongo-rs mongosh --quiet --eval 'rs.status().myState' 2>/dev/null | grep -q '^1$'; then break; fi
+            sleep 2
+          done
+      - name: Backend tests
+        run: ./mvnw -B test
+      - name: Frontend tests and build
+        working-directory: orbit-frontend
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Generator tests
+        run: python3 -m unittest discover -s tests

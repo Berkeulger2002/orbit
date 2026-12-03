@@ -1,0 +1,9 @@
+.git
+.github
+.idea
+target
+orbit-frontend/node_modules
+orbit-frontend/dist
+generated
+.env
+.env.*

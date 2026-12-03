@@ -36,7 +36,6 @@ build/
 .env
 .env.*
 !.env.example
-src/main/resources/application.properties
 **/node_modules/
 **/dist/
 **/target/
@@ -53,3 +52,4 @@ orbit_patch_frontend.py
 aday.json
 standby-aday.json
 standby-response.json
+/generated/

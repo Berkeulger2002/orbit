@@ -1,6 +1,7 @@
 package com.bundle.orbit.stats.user;
 
-import com.bundle.orbit.attempt.AttemptDocument;
+import com.bundle.orbit.config.GameTime;
+import com.bundle.orbit.attempt.RunDocument;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -19,7 +20,7 @@ import com.bundle.orbit.stats.UserStatsDocument;
 @Service
 public class UserStatsService {
 
-    private static final ZoneId GAME_ZONE = ZoneId.of("Europe/Istanbul");
+    private static final ZoneId GAME_ZONE = GameTime.ZONE;
 
     private final MongoTemplate mongoTemplate;
 
@@ -27,16 +28,64 @@ public class UserStatsService {
         this.mongoTemplate = mongoTemplate;
     }
 
+    public void recordVerifiedResult(String userId, String date,
+            RunDocument.Status status, int movesLeft) {
+        if (status == RunDocument.Status.PLAYING) {
+            throw new IllegalArgumentException("PLAYING sonuç değildir.");
+        }
+        UserStatsDocument previous = getForUser(userId);
+        String lastPlayed = previous.lastPlayedDate();
+
+        // Geçmiş arşiv günleri sıranın ortasına eklenebilir; o durumda
+        // seriyi doğru tutmak için yalnızca bu istisnada yeniden hesapla.
+        if (lastPlayed != null && date.compareTo(lastPlayed) <= 0) {
+            rebuild(userId);
+            return;
+        }
+
+        boolean solved = status == RunDocument.Status.SOLVED
+                || status == RunDocument.Status.SOLVED_EXTRA;
+        long streak = solved
+                ? (lastPlayed != null
+                        && LocalDate.parse(lastPlayed).plusDays(1)
+                                .equals(LocalDate.parse(date))
+                        && previous.currentStreak() > 0
+                        ? previous.currentStreak() + 1 : 1)
+                : 0;
+        Map<String, Long> distribution = new LinkedHashMap<>(
+                previous.distribution() == null
+                        ? emptyDistribution() : previous.distribution());
+        String bucket = switch (status) {
+            case SOLVED -> String.valueOf(movesLeft);
+            case SOLVED_EXTRA -> "extra";
+            case LOST -> "lost";
+            case PLAYING -> throw new IllegalStateException();
+        };
+        distribution.merge(bucket, 1L, Long::sum);
+
+        Update update = new Update()
+                .set("played", previous.played() + 1)
+                .set("solved", previous.solved() + (solved ? 1 : 0))
+                .set("currentStreak", streak)
+                .set("bestStreak", Math.max(previous.bestStreak(), streak))
+                .set("lastPlayedDate", date)
+                .set("distribution", distribution);
+        if (solved) update.set("lastSolvedDate", date);
+        mongoTemplate.upsert(new Query(Criteria.where("_id").is(userId)),
+                update, UserStatsDocument.class);
+    }
+
     public void rebuild(String userId) {
         Query attemptsQuery = new Query(
                 Criteria.where("userId").is(userId)
                         .and("retryNumber").is(0)
+                        .and("superseded").ne(true)
                         .and("result.verified").is(true)
         ).with(Sort.by(Sort.Direction.ASC, "date"));
 
-        List<AttemptDocument> attempts = mongoTemplate.find(
+        List<RunDocument> attempts = mongoTemplate.find(
                 attemptsQuery,
-                AttemptDocument.class
+                RunDocument.class
         );
 
         Map<String, Long> distribution = emptyDistribution();
@@ -50,7 +99,7 @@ public class UserStatsService {
         String lastSolvedDate = null;
         String lastPlayedDate = null;
 
-        for (AttemptDocument attempt : attempts) {
+        for (RunDocument attempt : attempts) {
             LocalDate day = LocalDate.parse(attempt.date());
             played++;
 
@@ -117,7 +166,7 @@ public class UserStatsService {
                 .set("distribution", distribution);
 
         mongoTemplate.upsert(
-                new Query(Criteria.where("userId").is(userId)),
+                new Query(Criteria.where("_id").is(userId)),
                 update,
                 UserStatsDocument.class
         );
@@ -125,7 +174,7 @@ public class UserStatsService {
 
     public UserStatsDocument getForUser(String userId) {
         UserStatsDocument stats = mongoTemplate.findOne(
-                new Query(Criteria.where("userId").is(userId)),
+                new Query(Criteria.where("_id").is(userId)),
                 UserStatsDocument.class
         );
 

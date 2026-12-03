@@ -1,19 +1,15 @@
 package com.bundle.orbit.stats;
 
 import org.springframework.data.annotation.Id;
-import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.util.Map;
 
-@Document(collection = "user-stats")
+@Document(collection = "users")
 public class UserStatsDocument {
 
     @Id
     private String id;
-
-    @Indexed(unique = true)
-    private String userId;
 
     private long played;
     private long solved;
@@ -30,7 +26,7 @@ public class UserStatsDocument {
     }
 
     public UserStatsDocument(String userId) {
-        this.userId = userId;
+        this.id = userId;
     }
 
     public String id() {
@@ -38,7 +34,7 @@ public class UserStatsDocument {
     }
 
     public String userId() {
-        return userId;
+        return id;
     }
 
     public long played() {

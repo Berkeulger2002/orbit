@@ -1,5 +1,6 @@
 package com.bundle.orbit.admin.levels;
 
+import com.bundle.orbit.config.GameTime;
 import org.bson.Document;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -18,7 +19,7 @@ import java.util.Map;
 @Service
 public class AdminLevelCalendarService {
 
-    private static final ZoneId ISTANBUL = ZoneId.of("Europe/Istanbul");
+    private static final ZoneId ISTANBUL = GameTime.ZONE;
 
     private final MongoTemplate mongoTemplate;
 
@@ -32,6 +33,7 @@ public class AdminLevelCalendarService {
 
         Query query = new Query(
                 Criteria.where("langCode").is(langCode)
+                        .and("status").ne("RETIRED")
                         .and("date").gte(today.toString())
                         .lte(lastDay.toString())
         );
@@ -39,7 +41,7 @@ public class AdminLevelCalendarService {
         List<Document> documents = mongoTemplate.find(
                 query,
                 Document.class,
-                "level-list"
+                "levels"
         );
 
         Map<String, Document> byDate = new HashMap<>();

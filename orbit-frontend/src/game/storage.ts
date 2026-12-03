@@ -11,6 +11,7 @@ export type Progress = {
   verified?: boolean;
   retryNumber?: number;
   extraMoves?: 0 | 3;
+  adProof?: string;
   offerPending?: boolean;
 };
 
@@ -34,10 +35,12 @@ export function loadProgress(level: Level): Progress | null {
   }
   const extra = stored.extraMoves ?? 0;
   if ((extra !== 0 && extra !== 3) || stored.swaps.length > level.budget + extra
+    || (extra === 3 && stored.swaps.length < level.budget)
     || (stored.offerPending && (extra !== 0 || stored.outcome !== null
       || stored.swaps.length !== level.budget || isSolved(level, letters)))
     || (stored.outcome === 'SOLVED' && (extra !== 0 || !isSolved(level, letters)))
-    || (stored.outcome === 'SOLVED_EXTRA' && (extra !== 3 || !isSolved(level, letters)))
+    || (stored.outcome === 'SOLVED_EXTRA' && (extra !== 3
+      || stored.swaps.length <= level.budget || !isSolved(level, letters)))
     || (stored.outcome === 'LOST' && (isSolved(level, letters)
       || stored.swaps.length !== level.budget + extra))) return null;
   return stored;

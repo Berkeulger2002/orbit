@@ -1,5 +1,7 @@
-import { useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import { apiBase } from '../api.ts';
+import AdminCandidatePlay from './AdminCandidatePlay.tsx';
+import type { CalendarDay } from './AdminCalendar.tsx';
 
 const localAdminProxy =
     import.meta.env.DEV && import.meta.env.VITE_ORBIT_ADMIN_PROXY === 'true';
@@ -7,30 +9,9 @@ const localAdminProxy =
 type Cell = { id: number; x: number; y: number };
 type Word = { id: number; dir: 'H' | 'V'; cells: number[] };
 type GenerationMethod = 'shuffle' | 'cycles' | 'target';
-type TemplateFamily = 'auto' | 'cross' | 'fork' | 'chain' | 'tower'
-    | 'comb' | 'bend' | 'ladder' | 'bridge' | 'spine' | 'star';
-
-const templateOptions: { value: TemplateFamily; label: string; detail: string }[] = [
-    { value: 'auto', label: 'Otomatik: farklı biçimler', detail: 'Seed değiştikçe biçim ve kelime sayısı değişir.' },
-    { value: 'cross', label: 'Kesişim · 2 kelime', detail: 'İki kelime tek noktada kesişir.' },
-    { value: 'fork', label: 'Çatal · 3 kelime', detail: 'Bir yatay kelimeden iki dikey kol ayrılır.' },
-    { value: 'chain', label: 'Zincir · 3 kelime', detail: 'Kelimeler birbirine sırayla bağlanır.' },
-    { value: 'tower', label: 'Kule · 4 kelime', detail: 'Uzun dikey gövde üç yatayı birleştirir.' },
-    { value: 'comb', label: 'Tarak · 4 kelime', detail: 'Yatay gövdeden üç kol iner.' },
-    { value: 'bend', label: 'Kıvrım · 4 kelime', detail: 'Kelimeler yön değiştirerek ilerler.' },
-    { value: 'ladder', label: 'Merdiven · 4 kelime', detail: 'İki yatay ve iki dikey bağlantı vardır.' },
-    { value: 'bridge', label: 'Köprü · 4 kelime', detail: 'İki dikey ayak yatay kelimelerle birleşir.' },
-    { value: 'spine', label: 'Dallı gövde · 4 kelime', detail: 'Dikey gövdeden yatay dallar çıkar.' },
-    { value: 'star', label: 'Yıldız · 5 kelime', detail: 'Dikey gövdeye dört yatay dal bağlanır.' },
-];
-
-const methodDescriptions: Record<GenerationMethod, string> = {
-    shuffle: 'Bütün harfleri karıştırır; tahta biçimini değiştirmez.',
-    cycles: 'Harfleri küçük döngüler hâlinde kaydırır; tahta biçimini değiştirmez.',
-    target: 'Başlangıç harflerini hedef hamle sayısına yakın seçer; tahta biçimini değiştirmez.',
-};
 
 type GeneratedLevel = {
+    id?: string;
     schemaVersion: number;
     puzzleId: number;
     date: string;
@@ -45,8 +26,22 @@ type GeneratedLevel = {
     start: string[];
     par: number;
     budget: number;
+    difficulty?: { avgTier: number; elsewhereAtStart: number; repeatedLetters: number };
+    generation?: {
+        wordListVersion: string;
+        seed: number;
+        method: GenerationMethod;
+        generatorVersion: string;
+        recentWordsExcluded: number;
+        generatedAt: string;
+        avgTier: number;
+        words: string[];
+    };
 };
+// Adayın başlangıç diziliminden kaydedilecek zorluk özetini hesaplar.
+// Harfin kendi kelimesinde gerekip gerekmediğini ve tekrar eden harfleri sayar.
 function difficultyFor(level: GeneratedLevel) {
+    // Her kelimenin henüz doğru konuma gelmemiş çözüm harflerini çıkarır.
     const missing = level.words.map(word => {
         const counts = new Map<string, number>();
 
@@ -59,6 +54,8 @@ function difficultyFor(level: GeneratedLevel) {
         return counts;
     });
 
+    // Yanlış konumdaki başlangıç harfinin ait olduğu kelimede gerekip
+    // gerekmediğini kontrol eder; gerekmiyorsa "başka yerde" sayar.
     let elsewhere = 0;
 
     for (let id = 0; id < level.start.length; id++) {
@@ -85,6 +82,7 @@ function difficultyFor(level: GeneratedLevel) {
         if (!found) elsewhere++;
     }
 
+    // Aynı çözüm harfinin birden fazla kullanılmasının sayısını bulur.
     const occurrences = new Map<string, number>();
     for (const letter of level.solution) {
         occurrences.set(letter, (occurrences.get(letter) ?? 0) + 1);
@@ -98,11 +96,13 @@ function difficultyFor(level: GeneratedLevel) {
     return {
         par: level.par,
         cells: level.cells.length,
-        avgTier: 0,
+        avgTier: level.generation?.avgTier ?? 0,
         elsewhereAtStart: elsewhere,
         repeatedLetters: repeated,
     };
 }
+// Hücre koordinatlarını kare ızgaraya yerleştirip başlangıç veya çözüm
+// harflerini gösteren, yalnızca önizleme amaçlı tahtayı çizer.
 function PreviewBoard({
                           level,
                           letters,
@@ -155,171 +155,158 @@ function PreviewBoard({
     );
 }
 
-export default function AdminGeneratorImport({ token }: { token: string }) {
+// Ayrı komutla üretilen JSON adayını doğrular, önizler ve yedeğe kaydeder.
+export default function AdminGeneratorImport({ token, selectedDay, onPublished }: {
+    token: string;
+    selectedDay: CalendarDay | null;
+    onPublished: () => void;
+}) {
     const [candidate, setCandidate] = useState<GeneratedLevel | null>(null);
+    const [candidates, setCandidates] = useState<GeneratedLevel[]>([]);
+    const [generationDate, setGenerationDate] = useState(() => {
+        const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        return new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit',
+        }).format(tomorrow);
+    });
     const [fileName, setFileName] = useState('');
-    const [seed, setSeed] = useState(40);
-    const [method, setMethod] = useState<GenerationMethod>('shuffle');
-    const [template, setTemplate] = useState<TemplateFamily>('auto');
-    const [candidateSeed, setCandidateSeed] = useState<number | null>(null);
     const [savedId, setSavedId] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
-    function clearCandidate() {
+    const [message, setMessage] = useState('');
+    const [playing, setPlaying] = useState(false);
+
+    useEffect(() => {
+        if (!selectedDay) return;
+        setGenerationDate(selectedDay.date);
         setCandidate(null);
+        setCandidates([]);
         setSavedId(null);
-        setCandidateSeed(null);
-        setFileName('');
-        setError('');
+        setPlaying(false);
+        let cancelled = false;
+        const headers: Record<string, string> = localAdminProxy
+            ? {} : { 'X-Orbit-Admin-Token': token.trim() };
+        if (localAdminProxy || token.trim()) {
+            fetch(`${localAdminProxy ? '' : apiBase}/api/admin/levels/candidates?date=${selectedDay.date}`,
+                { headers })
+                .then(async response => {
+                    if (!response.ok) throw new Error(`Günün adayları alınamadı (HTTP ${response.status}).`);
+                    return response.json() as Promise<GeneratedLevel[]>;
+                }).then(items => {
+                    if (cancelled || items.length === 0) return;
+                    const prepared = items.map(item => ({ ...item, date: selectedDay.date,
+                        puzzleId: item.puzzleId || 1, revision: item.revision || 1,
+                        generation: undefined }));
+                    setCandidates(prepared);
+                    setCandidate(prepared[0]);
+                    setFileName(`${selectedDay.date} · kayıtlı aday 1`);
+                }).catch(cause => {
+                    if (!cancelled) setError(cause instanceof Error ? cause.message : 'Adaylar alınamadı.');
+                });
+        }
+        return () => { cancelled = true; };
+    }, [selectedDay?.date]);
+
+    function adminHeaders(): Record<string, string> {
+        if (!localAdminProxy && !token.trim()) throw new Error('Önce admin token gir.');
+        if (!localAdminProxy && !apiBase) throw new Error('VITE_ORBIT_API_BASE_URL tanımlı değil.');
+        return localAdminProxy ? {} : { 'X-Orbit-Admin-Token': token.trim() };
     }
 
-    async function generateDemo(requestedSeed = seed) {
-        setCandidate(null);
-        setSavedId(null);
-        setCandidateSeed(null);
-        setError('');
+    async function generateCandidates() {
         setBusy(true);
-
+        setError('');
+        setCandidate(null);
+        setCandidates([]);
+        setSavedId(null);
         try {
-            if (!localAdminProxy && !token.trim()) {
-                throw new Error('Önce üstteki admin token alanını doldur.');
-            }
-            if (!localAdminProxy && !apiBase) {
-                throw new Error('VITE_ORBIT_API_BASE_URL tanımlı değil.');
-            }
-            if (!Number.isInteger(requestedSeed) || requestedSeed < 0 || requestedSeed > 1_000_000) {
-                throw new Error('Seed 0 ile 1000000 arasında tam sayı olmalı.');
-            }
-
-            const base = localAdminProxy ? '' : apiBase;
-            const adminHeaders: Record<string, string> = localAdminProxy
-                ? {}
-                : { 'X-Orbit-Admin-Token': token.trim() };
-
-            const params = new URLSearchParams({
-                seed: String(requestedSeed), method, template,
-            });
-            const generatedResponse = await fetch(
-                `${base}/api/admin/levels/generate-demo?${params}`,
-                { headers: adminHeaders }
+            const response = await fetch(
+                `/__orbit-local/generate?date=${encodeURIComponent(generationDate)}`,
+                { method: 'POST' }
             );
-
-            if (!generatedResponse.ok) {
-                const problem = await generatedResponse.json().catch(() => null) as
-                    { message?: string; code?: string } | null;
-
-                throw new Error(
-                    problem?.message ||
-                    problem?.code ||
-                    `Aday üretilemedi (HTTP ${generatedResponse.status}).`
-                );
+            const data = await response.json() as GeneratedLevel[] | { message?: string };
+            if (!response.ok) {
+                throw new Error(!Array.isArray(data) && data.message
+                    ? data.message : `Aday üretilemedi (HTTP ${response.status}).`);
             }
-
-            const generated = await generatedResponse.json() as GeneratedLevel;
-
-            const validationResponse = await fetch(
-                `${base}/api/admin/levels/validate`,
-                {
-                    method: 'POST',
-                    headers: {
-                        ...adminHeaders,
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify(generated),
-                }
-            );
-
-            if (!validationResponse.ok) {
-                const problem = await validationResponse.json().catch(() => null) as
-                    { message?: string; code?: string } | null;
-
-                throw new Error(
-                    problem?.message ||
-                    problem?.code ||
-                    `Aday doğrulanamadı (HTTP ${validationResponse.status}).`
-                );
+            if (!Array.isArray(data) || data.length === 0) {
+                throw new Error('Üretici aday döndürmedi.');
             }
-
-            const validation = await validationResponse.json() as {
-                valid: boolean;
-            };
-
-            if (!validation.valid) {
-                throw new Error('Backend adayı geçerli bulmadı.');
-            }
-
-            setCandidate(generated);
-            setCandidateSeed(requestedSeed);
-            setFileName(`Seed ${requestedSeed} ile üretildi`);
+            setCandidates(data);
+            setCandidate(data[0]);
+            setFileName(`${generationDate} · aday 1`);
+            setPlaying(false);
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : 'Aday üretilemedi.');
         } finally {
             setBusy(false);
         }
     }
-    async function saveCandidate() {
-        if (!candidate || savedId) return;
 
+    async function loadFile(event: ChangeEvent<HTMLInputElement>) {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file) return;
         setBusy(true);
         setError('');
-
+        setCandidate(null);
+        setCandidates([]);
+        setSavedId(null);
         try {
-            if (!localAdminProxy && !token.trim()) {
-                throw new Error('Önce üstteki admin token alanını doldur.');
+            const headers = adminHeaders();
+            if (file.size > 32_000) throw new Error('Aday JSON dosyası 32 KB sınırını aşıyor.');
+            const parsed = JSON.parse(await file.text()) as GeneratedLevel;
+            const response = await fetch(`${localAdminProxy ? '' : apiBase}/api/admin/levels/validate`, {
+                method: 'POST',
+                headers: { ...headers, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ...parsed, generation: undefined }),
+            });
+            if (!response.ok) {
+                const problem = await response.json().catch(() => null) as { message?: string } | null;
+                throw new Error(problem?.message || `Aday doğrulanamadı (HTTP ${response.status}).`);
             }
-            if (!localAdminProxy && !apiBase) {
-                throw new Error('VITE_ORBIT_API_BASE_URL tanımlı değil.');
-            }
+            setCandidate(parsed);
+            setFileName(file.name);
+            setGenerationDate(parsed.date);
+            setPlaying(false);
+        } catch (cause) {
+            setError(cause instanceof Error ? cause.message : 'Aday yüklenemedi.');
+        } finally {
+            setBusy(false);
+        }
+    }
 
-            const {
+    async function saveCandidate() {
+        if (!candidate || savedId) return;
+        setBusy(true);
+        setError('');
+        try {
+            const headers = adminHeaders();
+            const { langCode, schemaVersion, templateId, cols, rows,
+                cells, words, solution, start, par, budget } = candidate;
+            const body = {
                 langCode, schemaVersion, templateId, cols, rows,
                 cells, words, solution, start, par, budget,
-            } = candidate;
-
-            const body = {
-                langCode,
-                schemaVersion,
-                templateId,
-                cols,
-                rows,
-                cells,
-                words,
-                solution,
-                start,
-                par,
-                budget,
                 difficulty: difficultyFor(candidate),
-                wordListVersion: candidateSeed === null ? 'imported-json' : 'mixed-v3-demo',
-                seed: candidateSeed,
+                wordListVersion: candidate.generation?.wordListVersion ?? 'imported-json',
+                seed: candidate.generation?.seed ?? null,
+                generation: candidate.generation ? {
+                    method: candidate.generation.method,
+                    generatorVersion: candidate.generation.generatorVersion,
+                    recentWordsExcluded: candidate.generation.recentWordsExcluded,
+                    generatedAt: candidate.generation.generatedAt,
+                    targetDate: candidate.date,
+                } : null,
             };
-
-            const headers: Record<string, string> = {
-                'Content-Type': 'application/json',
-            };
-            if (!localAdminProxy) {
-                headers['X-Orbit-Admin-Token'] = token.trim();
-            }
-
-            const response = await fetch(
-                `${localAdminProxy ? '' : apiBase}/api/admin/levels/standby`,
-                {
-                    method: 'POST',
-                    headers,
-                    body: JSON.stringify(body),
-                }
-            );
-
+            const response = await fetch(`${localAdminProxy ? '' : apiBase}/api/admin/levels/standby`, {
+                method: 'POST',
+                headers: { ...headers, 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+            });
             if (!response.ok) {
-                const problem = await response.json().catch(() => null) as
-                    { message?: string; code?: string } | null;
-
-                throw new Error(
-                    problem?.message ||
-                    problem?.code ||
-                    `Yedek bölüm kaydedilemedi (HTTP ${response.status}).`
-                );
+                const problem = await response.json().catch(() => null) as { message?: string } | null;
+                throw new Error(problem?.message || `Yedek kaydedilemedi (HTTP ${response.status}).`);
             }
-
             const saved = await response.json() as { id: string };
             setSavedId(saved.id);
         } catch (cause) {
@@ -328,242 +315,109 @@ export default function AdminGeneratorImport({ token }: { token: string }) {
             setBusy(false);
         }
     }
-    async function loadFile(event: ChangeEvent<HTMLInputElement>) {
-        const file = event.target.files?.[0];
-        event.target.value = '';
-        if (!file) return;
 
-        setCandidate(null);
-        setSavedId(null);
-        setCandidateSeed(null);
-        setError('');
+    async function publishCandidate() {
+        if (!candidate || savedId) return;
         setBusy(true);
-
+        setError('');
+        setMessage('');
         try {
-            if (!localAdminProxy && !token.trim()) {
-                throw new Error('Önce üstteki admin token alanını doldur.');
-            }
-            if (!localAdminProxy && !apiBase) {
-                throw new Error('VITE_ORBIT_API_BASE_URL tanımlı değil.');
-            }
-            if (file.size > 32_000) {
-                throw new Error('Aday JSON dosyası 32 KB sınırını aşıyor.');
-            }
-
-            const parsed = JSON.parse(await file.text()) as GeneratedLevel;
-
-            const response = await fetch(
-                `${localAdminProxy ? '' : apiBase}/api/admin/levels/validate`,
-                {
-                    method: 'POST',
-                    headers: {
-                        ...(localAdminProxy
-                            ? {}
-                            : { 'X-Orbit-Admin-Token': token.trim() }),
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify(parsed),
-                }
-            );
-
+            const headers = adminHeaders();
+            const { langCode, schemaVersion, templateId, cols, rows,
+                cells, words, solution, start, par, budget } = candidate;
+            const body = {
+                langCode, schemaVersion, templateId, cols, rows,
+                cells, words, solution, start, par, budget,
+                difficulty: difficultyFor(candidate),
+                wordListVersion: candidate.generation?.wordListVersion ?? 'imported-json',
+                seed: candidate.generation?.seed ?? null,
+                generation: candidate.generation ? {
+                    method: candidate.generation.method,
+                    generatorVersion: candidate.generation.generatorVersion,
+                    recentWordsExcluded: candidate.generation.recentWordsExcluded,
+                    generatedAt: candidate.generation.generatedAt,
+                    targetDate: candidate.date,
+                } : null,
+            };
+            const response = await fetch(`${localAdminProxy ? '' : apiBase}/api/admin/levels/${candidate.id ? 'publish-standby' : 'publish-candidate'}`, {
+                method: 'POST',
+                headers: { ...headers, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ date: generationDate,
+                    emergency: selectedDay?.state === 'LIVE',
+                    ...(candidate.id ? { standbyId: candidate.id } : { candidate: body }) }),
+            });
             if (!response.ok) {
-                const problem = await response.json().catch(() => null) as
-                    { message?: string; code?: string } | null;
-
-                throw new Error(
-                    problem?.message ||
-                    problem?.code ||
-                    `Backend doğrulaması başarısız (HTTP ${response.status}).`
-                );
+                const problem = await response.json().catch(() => null) as { message?: string } | null;
+                throw new Error(problem?.message || `Yayınlanamadı (HTTP ${response.status}).`);
             }
-
-            const result = await response.json() as { valid: boolean };
-            if (!result.valid) {
-                throw new Error('Backend adayı geçerli bulmadı.');
-            }
-
-            setCandidate(parsed);
-            setFileName(file.name);
+            const published = await response.json() as { date: string; puzzleId: number; revision: number };
+            setMessage(`${published.date} yayımlandı · bölüm ${published.puzzleId} · sürüm ${published.revision}`);
+            setCandidate(null);
+            setCandidates([]);
+            onPublished();
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : 'Dosya okunamadı.');
+            setError(cause instanceof Error ? cause.message : 'Yayın başarısız.');
         } finally {
             setBusy(false);
         }
     }
 
-    return (
-        <section className="admin-card" aria-label="Bölüm üretimi">
-            <div className="admin-section-head">
-                <h2>Yeni bölüm üret</h2>
-                <span>{busy ? 'Üretiliyor ve doğrulanıyor…' : '1 · Üret ve incele'}</span>
+    return <section className="admin-panel" aria-label="Bölüm adayı">
+        <h2>Yeni bölüm oluştur</h2>
+        {localAdminProxy && <div>
+            <label>Yayın tarihi
+                <input type="date" value={generationDate} disabled={busy}
+                       onChange={event => setGenerationDate(event.target.value)} />
+            </label>
+            <button type="button" className="admin-action" style={{ width: 'auto', marginLeft: 12 }}
+                    disabled={busy || !generationDate} onClick={() => void generateCandidates()}>
+                {busy ? 'Üretiliyor…' : 'Üç aday üret'}
+            </button>
+        </div>}
+        {candidates.length > 0 && <div style={{ marginTop: 16, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {candidates.map((item, index) => <button key={index} type="button"
+                disabled={busy} aria-pressed={candidate === item}
+                onClick={() => {
+                    setCandidate(item);
+                    setSavedId(null);
+                    setPlaying(false);
+            setFileName(`${generationDate} · aday ${index + 1}`);
+                }}>Aday {index + 1} · par {item.par} · {item.words.map(word =>
+                    word.cells.map(id => item.solution[id]).join('')).join(', ')}</button>)}
+        </div>}
+        <p className="admin-hint">Hazır JSON adayını da yükleyebilirsin. Terminal: <code>python3 generator/cli.py generate --from YYYY-AA-GG --days 1</code></p>
+        <label>Aday JSON
+            <input type="file" accept=".json,application/json" disabled={busy}
+                   onChange={event => void loadFile(event)} />
+        </label>
+        {error && <p role="alert" className="admin-errors">{error}</p>}
+        {message && <p role="status" className="admin-ready">{message}</p>}
+        {candidate && <div style={{ marginTop: 20 }}>
+            <p className="admin-ready">{fileName} doğrulandı. Aday henüz yayımlanmadı.</p>
+            <p className="admin-hint">{candidate.templateId} · {candidate.cols} × {candidate.rows} · {candidate.cells.length} hücre · par {candidate.par} · hak {candidate.budget}</p>
+            <p className="admin-hint">Zorluk: ortalama kelime seviyesi {(candidate.difficulty?.avgTier ?? difficultyFor(candidate).avgTier).toFixed(2)} · başka yerde harf {candidate.difficulty?.elsewhereAtStart ?? difficultyFor(candidate).elsewhereAtStart} · tekrar eden harf {candidate.difficulty?.repeatedLetters ?? difficultyFor(candidate).repeatedLetters}</p>
+            {candidate.generation && <p className="admin-hint">
+                Kelime listesi: {candidate.generation.wordListVersion} · Seed: {candidate.generation.seed} · Ortalama seviye: {candidate.generation.avgTier.toFixed(2)}
+            </p>}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 32 }}>
+                <PreviewBoard level={candidate} letters={candidate.start} title="Başlangıç" />
+                <PreviewBoard level={candidate} letters={candidate.solution} title="Çözüm" />
             </div>
-
-            <p className="admin-hint">
-                Tahta biçimi kelimelerin yerini ve sayısını belirler. Üretim yöntemi yalnızca
-                başlangıç harflerini değiştirir. Aynı seed ve aynı seçenekler her zaman aynı
-                adayı üretir.
-            </p>
-
-            <div
-                className="admin-fields admin-fields--compact"
-                style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                    gap: 16,
-                    alignItems: 'start',
-                }}
-            >
-                <label>
-                    1. Tahta biçimi
-                    <select value={template} disabled={busy}
-                            onChange={event => {
-                                clearCandidate();
-                                setTemplate(event.target.value as TemplateFamily);
-                            }}>
-                        {templateOptions.map(option =>
-                            <option key={option.value} value={option.value}>
-                                {option.label}
-                            </option>
-                        )}
-                    </select>
-                    <small style={{ display: 'block', marginTop: 7 }}>
-                        {templateOptions.find(option => option.value === template)?.detail}
-                    </small>
-                </label>
-
-                <label>
-                    2. Başlangıç harfleri
-                    <select value={method} disabled={busy}
-                            onChange={event => {
-                                clearCandidate();
-                                setMethod(event.target.value as GenerationMethod);
-                            }}>
-                        <option value="shuffle">Harfleri karıştır</option>
-                        <option value="cycles">Harf döngüsü</option>
-                        <option value="target">Hedefli dizilim</option>
-                    </select>
-                    <small style={{ display: 'block', marginTop: 7 }}>
-                        {methodDescriptions[method]}
-                    </small>
-                </label>
-
-                <label>
-                    3. Varyasyon numarası (seed)
-                    <input
-                        type="number"
-                        min="0"
-                        max="1000000"
-                        value={seed}
-                        disabled={busy}
-                        onChange={event => {
-                            clearCandidate();
-                            setSeed(Number(event.target.value));
-                        }}
-                    />
-                    <small style={{ display: 'block', marginTop: 7 }}>
-                        Başka bir sayı başka bir aday üretir.
-                    </small>
-                </label>
-            </div>
-
-            {template !== 'auto' && (
-                <p className="admin-hint" role="note">
-                    Şu an yalnızca <strong>{templateOptions.find(option =>
-                    option.value === template)?.label}</strong> biçimi üretilecek.
-                    Farklı şekiller için “Otomatik: farklı biçimler”i seç.
-                </p>
-            )}
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 18 }}>
-                <button type="button" className="admin-action"
-                        style={{ width: 'auto' }} disabled={busy}
-                        onClick={() => void generateDemo()}>
-                    {busy ? 'Üretiliyor…' : 'Bu ayarlarla üret'}
-                </button>
-                <button type="button" className="admin-action admin-action--secondary"
-                        style={{ width: 'auto' }} disabled={busy}
-                        onClick={() => {
-                            const nextSeed = seed >= 1_000_000 ? 0 : seed + 1;
-                            setSeed(nextSeed);
-                            void generateDemo(nextSeed);
-                        }}>
-                    {template === 'auto'
-                        ? 'Yeni tahta dene (seed +1)'
-                        : 'Aynı biçimde yeni örnek üret (seed +1)'}
-                </button>
-            </div>
-
-            <details style={{ marginTop: 22 }}>
-                <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
-                    Elimdeki aday.json dosyasını yükle
-                </summary>
-                <p className="admin-hint">
-                    Daha önce hazırladığın JSON dosyası da aynı doğrulamadan geçer.
-                </p>
-                <input type="file" accept=".json,application/json"
-                       disabled={busy} onChange={event => void loadFile(event)}
-                       aria-label="Generator adayını seç" />
-            </details>
-
-            {error && <p role="alert" className="admin-errors">{error}</p>}
-
-            {candidate && (
-                <div style={{ marginTop: 20 }}>
-                    <p className="admin-ready">
-                        Aday doğrulandı · {fileName}. Bu yalnızca önizleme; henüz yayımlanmadı.
-                    </p>
-                    <p className="admin-hint">
-                        {templateOptions.find(option =>
-                                candidate.templateId.startsWith(`${option.value}-`))?.label
-                            ?? candidate.templateId}
-                        {' · '}{candidate.cols} × {candidate.rows} tahta
-                        {' · '}{candidate.cells.length} harf
-                        {' · '}{candidate.words.length} kelime
-                        {' · '}kelime uzunlukları: {candidate.words.map(word => word.cells.length).join(', ')}
-                    </p>
-                    <p className="admin-hint">
-                        <strong>Par {candidate.par}:</strong> çözüme gereken en az takas.
-                        {' '}<strong>Hamle hakkı {candidate.budget}:</strong> oyuncunun kullanabileceği
-                        toplam takas.
-                    </p>
-
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 32 }}>
-                        <PreviewBoard
-                            level={candidate}
-                            letters={candidate.start}
-                            title="Başlangıç"
-                        />
-                        <PreviewBoard
-                            level={candidate}
-                            letters={candidate.solution}
-                            title="Çözüm"
-                        />
-                    </div>
-
-                    <p className="admin-hint" style={{ marginTop: 16 }}>
-                        Kelimeler: {candidate.words.map(word =>
-                        `${word.dir === 'H' ? 'Yatay' : 'Dikey'} ` +
-                        word.cells.map(id => candidate.solution[id]).join('')
-                    ).join(' · ')}
-                    </p>
-                    <button
-                        type="button"
-                        className="admin-action"
-                        style={{ width: 'auto' }}
-                        disabled={busy || !!savedId}
-                        onClick={() => void saveCandidate()}
-                    >
-                        {savedId ? '2 · Yedek kaydedildi' : '2 · Yedek olarak kaydet'}
-                    </button>
-
-                    {savedId && (
-                        <p className="admin-ready" role="status">
-                            Yedek kaydedildi (kimlik: {savedId}). 3 · Aşağıdaki Yedek bölümler
-                            listesinden onaylayıp yayın tarihini seç.
-                        </p>
-                    )}
-                </div>
-            )}
-        </section>
-    );
+            <p className="admin-hint">Kelimeler: {candidate.words.map(word =>
+                word.cells.map(id => candidate.solution[id]).join('')).join(' · ')}</p>
+            <button type="button" disabled={busy} onClick={() => setPlaying(value => !value)}>
+                {playing ? 'Oynamayı kapat' : 'Adayı oyna'}
+            </button>
+            {playing && <AdminCandidatePlay key={fileName} level={candidate} />}
+            <button type="button" className="admin-action" style={{ width: 'auto', marginLeft: 8 }}
+                    disabled={busy || !!savedId || candidate.date !== generationDate}
+                    onClick={() => void publishCandidate()}>
+                {selectedDay?.state === 'LIVE' ? 'Bugünün bölümünü değiştir' : 'Bu adayı yayımla'}
+            </button>
+            <button type="button" className="admin-action" style={{ width: 'auto' }}
+                    disabled={busy || !!savedId} onClick={() => void saveCandidate()}>
+                {savedId ? 'Yedek kaydedildi' : 'Yedek olarak kaydet'}
+            </button>
+        </div>}
+    </section>;
 }

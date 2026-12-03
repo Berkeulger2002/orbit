@@ -1,6 +1,7 @@
 package com.bundle.orbit.auth;
 
 import org.springframework.http.CacheControl;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -14,17 +15,24 @@ public class GuestSessionController {
 
     private final GuestSessionService guestSessionService;
     private final GuestAuthorizationService guestAuthorizationService;
+    private final boolean allowGuests;
 
     public GuestSessionController(
             GuestSessionService guestSessionService,
-            GuestAuthorizationService guestAuthorizationService
+            GuestAuthorizationService guestAuthorizationService,
+            @Value("${ORBIT_ALLOW_GUESTS:true}") boolean allowGuests
     ) {
         this.guestSessionService = guestSessionService;
         this.guestAuthorizationService = guestAuthorizationService;
+        this.allowGuests = allowGuests;
     }
 
     @PostMapping("/guest")
     public ResponseEntity<GuestSessionService.IssuedSession> createGuest() {
+        if (!allowGuests) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "Misafir oturumu bu ortamda kapalı.");
+        }
         GuestSessionService.IssuedSession session =
                 guestSessionService.create();
 

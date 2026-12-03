@@ -1,17 +1,17 @@
 package com.bundle.orbit.attempt.play;
 
+import com.bundle.orbit.infrastructure.MongoRetry;
+import com.bundle.orbit.config.GameTime;
+import com.bundle.orbit.config.GameDateWindow;
 import com.bundle.orbit.level.service.LevelContractValidator;
+import com.bundle.orbit.auth.HostTokenVerifier;
 import com.bundle.orbit.level.LevelDocument;
-import com.bundle.orbit.level.LevelHistoryDocument;
-import com.bundle.orbit.level.persistence.LevelHistoryRepository;
 import com.bundle.orbit.level.LevelPayload;
 import com.bundle.orbit.level.persistence.LevelRepository;
 import com.bundle.orbit.stats.daily.DailyStatsService;
 import com.bundle.orbit.stats.user.UserStatsService;
-import com.mongodb.MongoException;
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.dao.TransientDataAccessException;
 import org.springframework.data.mongodb.MongoTransactionManager;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -27,50 +27,67 @@ import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.Optional;
 
-import com.bundle.orbit.attempt.AttemptDocument;
-import com.bundle.orbit.attempt.persistence.AttemptRepository;
+import com.bundle.orbit.attempt.RunDocument;
+import com.bundle.orbit.attempt.persistence.RunRepository;
 
 @Service
 public class AttemptResultService {
 
-    private static final ZoneId GAME_ZONE = ZoneId.of("Europe/Istanbul");
-    private static final int MAX_TRANSACTION_ATTEMPTS = 3;
+    private static final ZoneId GAME_ZONE = GameTime.ZONE;
 
-    private final AttemptRepository attemptRepository;
+    private final RunRepository attemptRepository;
     private final LevelRepository levelRepository;
-    private final LevelHistoryRepository levelHistoryRepository;
     private final MongoTemplate mongoTemplate;
     private final DailyStatsService dailyStatsService;
     private final UserStatsService userStatsService;
     private final TransactionTemplate transactionTemplate;
+    private final HostTokenVerifier hostTokens;
 
+    @Autowired
     public AttemptResultService(
-            AttemptRepository attemptRepository,
+            RunRepository attemptRepository,
             LevelRepository levelRepository,
-            LevelHistoryRepository levelHistoryRepository,
             MongoTemplate mongoTemplate,
             DailyStatsService dailyStatsService,
             UserStatsService userStatsService,
-            MongoTransactionManager transactionManager
+            MongoTransactionManager transactionManager,
+            HostTokenVerifier hostTokens
     ) {
         this.attemptRepository = attemptRepository;
         this.levelRepository = levelRepository;
-        this.levelHistoryRepository = levelHistoryRepository;
         this.mongoTemplate = mongoTemplate;
         this.dailyStatsService = dailyStatsService;
         this.userStatsService = userStatsService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.hostTokens = hostTokens;
+    }
+
+    public AttemptResultService(RunRepository attemptRepository,
+            LevelRepository levelRepository, MongoTemplate mongoTemplate,
+            DailyStatsService dailyStatsService, UserStatsService userStatsService,
+            MongoTransactionManager transactionManager) {
+        this(attemptRepository, levelRepository, mongoTemplate,
+                dailyStatsService, userStatsService, transactionManager,
+                new HostTokenVerifier(""));
     }
 
     public ResultResponse submit(ResultRequest request) {
-        validateRequest(request);
+        return submit(request, false);
+    }
+
+    public ResultResponse submitArchive(ResultRequest request) {
+        return submit(request, true);
+    }
+
+    private ResultResponse submit(ResultRequest request, boolean archive) {
+        validateRequest(request, archive);
 
         for (int attemptNumber = 0;
-             attemptNumber < MAX_TRANSACTION_ATTEMPTS;
+             attemptNumber < MongoRetry.MAX_ATTEMPTS;
              attemptNumber++) {
             try {
                 ResultResponse response = transactionTemplate.execute(
-                        status -> submitWithinTransaction(request)
+                        status -> submitWithinTransaction(request, archive)
                 );
 
                 if (response == null) {
@@ -81,8 +98,8 @@ public class AttemptResultService {
 
                 return response;
             } catch (RuntimeException exception) {
-                if (!isRetryable(exception)
-                        || attemptNumber == MAX_TRANSACTION_ATTEMPTS - 1) {
+                if (!MongoRetry.retryStartOrResult(exception)
+                        || attemptNumber == MongoRetry.MAX_ATTEMPTS - 1) {
                     throw exception;
                 }
             }
@@ -91,7 +108,9 @@ public class AttemptResultService {
         throw new IllegalStateException("Sonuç işlemi tamamlanamadı.");
     }
 
-    private ResultResponse submitWithinTransaction(ResultRequest request) {
+    private ResultResponse submitWithinTransaction(ResultRequest request,
+            boolean archive) {
+        validateRequest(request, archive);
         LevelDocument activeLevel = levelRepository
                 .findByDateAndLangCodeAndStatus(
                         request.date(),
@@ -109,39 +128,49 @@ public class AttemptResultService {
             return new ResultResponse(false, false, 0);
         }
 
-        var existing = attemptRepository.findByUserIdAndDate(
+        var existing = attemptRepository.findByUserIdAndDateAndPuzzleIdAndRevisionAndRetryNumber(
                 request.userId(),
-                request.date()
+                request.date(),
+                request.puzzleId(),
+                request.revision(),
+                0
         );
 
         if (existing.isPresent()
                 && existing.get().status()
-                != AttemptDocument.Status.PLAYING) {
+                != RunDocument.Status.PLAYING) {
             return previousResult(existing.get());
         }
 
         LevelPayload level = findLevelFor(request);
         LevelContractValidator.validate(level);
+        if (request.extraMoves() == 3) {
+            hostTokens.requireReward(request.userId(), request.date(),
+                    request.revision(), request.adProof());
+        }
 
         ResultVerifier.Verification verification =
                 ResultVerifier.verify(level, request);
 
-        AttemptDocument.Status finalStatus =
-                AttemptDocument.Status.valueOf(request.outcome().name());
+        RunDocument.Status finalStatus =
+                RunDocument.Status.valueOf(request.outcome().name());
 
         if (finishPlayingAttempt(request, verification, finalStatus)) {
             return acceptedResult(request, verification, finalStatus, false);
         }
 
-        existing = attemptRepository.findByUserIdAndDate(
+        existing = attemptRepository.findByUserIdAndDateAndPuzzleIdAndRevisionAndRetryNumber(
                 request.userId(),
-                request.date()
+                request.date(),
+                request.puzzleId(),
+                request.revision(),
+                0
         );
 
         if (existing.isPresent()) {
-            AttemptDocument attempt = existing.get();
+            RunDocument attempt = existing.get();
 
-            if (attempt.status() == AttemptDocument.Status.PLAYING) {
+            if (attempt.status() == RunDocument.Status.PLAYING) {
                 if (finishPlayingAttempt(
                         request,
                         verification,
@@ -156,9 +185,12 @@ public class AttemptResultService {
                 }
 
                 attempt = attemptRepository
-                        .findByUserIdAndDate(
+                        .findByUserIdAndDateAndPuzzleIdAndRevisionAndRetryNumber(
                                 request.userId(),
-                                request.date()
+                                request.date(),
+                                request.puzzleId(),
+                                request.revision(),
+                                0
                         )
                         .orElseThrow();
             }
@@ -167,7 +199,7 @@ public class AttemptResultService {
         }
 
         // Çevrimdışı sonuç, /api/start isteğinden önce gelebilir.
-        AttemptDocument completedAttempt = new AttemptDocument(
+        RunDocument completedAttempt = new RunDocument(
                 null,
                 request.userId(),
                 request.date(),
@@ -205,29 +237,6 @@ public class AttemptResultService {
             return current.get().payload();
         }
 
-        Optional<LevelHistoryDocument> historical =
-                levelHistoryRepository.findByDateAndLangCodeAndRevision(
-                        request.date(),
-                        "tr",
-                        request.revision()
-                );
-
-        if (historical.isPresent()) {
-            LevelPayload payload = historical.get().payload();
-
-            if (payload == null
-                    || !request.date().equals(payload.date())
-                    || !"tr".equals(payload.langCode())
-                    || request.revision() != payload.revision()) {
-                throw new ResponseStatusException(
-                        HttpStatus.INTERNAL_SERVER_ERROR,
-                        "Arşivdeki bölüm kimliği hatalı."
-                );
-            }
-
-            return payload;
-        }
-
         if (current.isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND,
@@ -244,7 +253,7 @@ public class AttemptResultService {
     private ResultResponse acceptedResult(
             ResultRequest request,
             ResultVerifier.Verification verification,
-            AttemptDocument.Status finalStatus,
+            RunDocument.Status finalStatus,
             boolean createdWithoutStart
     ) {
         if (createdWithoutStart) {
@@ -259,7 +268,9 @@ public class AttemptResultService {
                     verification.movesLeft()
             );
 
-            userStatsService.rebuild(request.userId());
+            userStatsService.recordVerifiedResult(
+                    request.userId(), request.date(), finalStatus,
+                    verification.movesLeft());
         }
 
         return new ResultResponse(
@@ -272,11 +283,13 @@ public class AttemptResultService {
     private boolean finishPlayingAttempt(
             ResultRequest request,
             ResultVerifier.Verification verification,
-            AttemptDocument.Status finalStatus
+            RunDocument.Status finalStatus
     ) {
         Query query = new Query(
                 Criteria.where("userId").is(request.userId())
                         .and("date").is(request.date())
+                        .and("puzzleId").is(request.puzzleId())
+                        .and("revision").is(request.revision())
                         .and("retryNumber").is(0)
                         .and("result.status").is("PLAYING")
         );
@@ -295,12 +308,12 @@ public class AttemptResultService {
                 .set("finishedAt", Instant.now());
 
         return mongoTemplate
-                .updateFirst(query, update, AttemptDocument.class)
+                .updateFirst(query, update, RunDocument.class)
                 .getModifiedCount() == 1;
     }
 
-    private ResultResponse previousResult(AttemptDocument attempt) {
-        if (attempt.status() == AttemptDocument.Status.PLAYING) {
+    private ResultResponse previousResult(RunDocument attempt) {
+        if (attempt.status() == RunDocument.Status.PLAYING) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Sonuç kaydı işleniyor; isteği tekrar deneyin."
@@ -314,31 +327,7 @@ public class AttemptResultService {
         );
     }
 
-    private boolean isRetryable(RuntimeException exception) {
-        if (exception instanceof DuplicateKeyException
-                || exception instanceof TransientDataAccessException) {
-            return true;
-        }
-
-        Throwable cause = exception;
-
-        while (cause != null) {
-            if (cause instanceof MongoException mongoException
-                    && (mongoException.hasErrorLabel(
-                    "TransientTransactionError"
-            ) || mongoException.hasErrorLabel(
-                    "UnknownTransactionCommitResult"
-            ))) {
-                return true;
-            }
-
-            cause = cause.getCause();
-        }
-
-        return false;
-    }
-
-    private void validateRequest(ResultRequest request) {
+    private void validateRequest(ResultRequest request, boolean archive) {
         if (request == null
                 || isBlank(request.userId())
                 || isBlank(request.date())
@@ -365,7 +354,9 @@ public class AttemptResultService {
             );
         }
 
-        if (day.isAfter(LocalDate.now(GAME_ZONE))) {
+        LocalDate today = LocalDate.now(GAME_ZONE);
+        if (day.isAfter(today)
+                || (!archive && !GameDateWindow.isDailyDate(day, today))) {
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND,
                     "Gelecek günün sonucu gönderilemez."

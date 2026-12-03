@@ -1,6 +1,6 @@
 package com.bundle.orbit.stats.daily;
 
-import com.bundle.orbit.attempt.AttemptDocument;
+import com.bundle.orbit.attempt.RunDocument;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -34,7 +34,7 @@ public class DailyStatsService {
     public void recordVerifiedResult(
             String date,
             String langCode,
-            AttemptDocument.Status status,
+            RunDocument.Status status,
             int movesLeft
     ) {
         Update update = new Update().inc("finished", 1);

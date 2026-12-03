@@ -4,6 +4,9 @@
 .admin-header h1{font-size:clamp(2rem,4vw,3rem);line-height:1.1;margin:11px 0 9px;letter-spacing:-.05em}
 .admin-header p{margin:0;color:#5d7480;line-height:1.5}
 .admin-header a{flex:none;padding:11px 16px;color:#1d6170;text-decoration:none;border:1px solid #b7cbd1;background:#fff;border-radius:9px;font-weight:750}
+.admin-nav{display:flex;gap:8px;margin:10px 0 20px;border-bottom:1px solid #cbdcde;padding-bottom:10px}
+.admin-nav button{border:1px solid #b7cbd1;border-radius:9px;background:#fff;color:#215461;padding:10px 16px;font:inherit;font-weight:750;cursor:pointer}
+.admin-nav button[aria-current="page"]{background:#1c6874;color:#fff;border-color:#1c6874}
 .admin-layout{max-width:1190px;margin:auto;padding:0 24px 64px;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(310px,1fr);gap:20px;align-items:start}
 .admin-card{border:1px solid #ccdadc;border-radius:17px;background:#f9fbfa;box-shadow:0 8px 25px #2a53600d;padding:25px}
 .admin-sidebar{display:grid;gap:20px}
@@ -46,3 +49,7 @@
 .admin-report-button:focus-visible,.admin-token select:focus-visible{outline:3px solid #1c819060;outline-offset:1px}
 @media(max-width:850px){.admin-layout{grid-template-columns:1fr}.admin-header{padding-top:28px}}
 @media(max-width:520px){.admin-layout{padding:0 12px 42px}.admin-card{padding:18px}.admin-header{padding:24px 12px 22px;align-items:center}.admin-header a{font-size:.78rem;padding:9px}.admin-board{gap:4px;padding:14px 4px}.admin-cell{font-size:1.05rem}}
+ .admin-calendar { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 8px; }
+ .admin-calendar button { display: grid; gap: 4px; text-align: left; padding: 12px; border: 1px solid #9eb8bb; border-radius: 8px; background: #f5faf9; color: #103c48; cursor: pointer; }
+ .admin-calendar button.admin-calendar-selected { border: 2px solid #006f78; background: #d9eeee; }
+ .admin-calendar button span { font-size: 13px; }

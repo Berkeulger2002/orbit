@@ -1,13 +1,13 @@
 package com.bundle.orbit.attempt.play;
 
+import com.bundle.orbit.infrastructure.MongoRetry;
+import com.bundle.orbit.config.GameTime;
+import com.bundle.orbit.config.GameDateWindow;
 import com.bundle.orbit.level.service.LevelContractValidator;
 import com.bundle.orbit.level.LevelDocument;
 import com.bundle.orbit.level.LevelPayload;
 import com.bundle.orbit.level.persistence.LevelRepository;
 import com.bundle.orbit.stats.daily.DailyStatsService;
-import com.mongodb.MongoException;
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.dao.TransientDataAccessException;
 import org.springframework.data.mongodb.MongoTransactionManager;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -20,22 +20,21 @@ import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 
-import com.bundle.orbit.attempt.AttemptDocument;
-import com.bundle.orbit.attempt.persistence.AttemptRepository;
+import com.bundle.orbit.attempt.RunDocument;
+import com.bundle.orbit.attempt.persistence.RunRepository;
 
 @Service
 public class AttemptStartService {
 
-    private static final ZoneId GAME_ZONE = ZoneId.of("Europe/Istanbul");
-    private static final int MAX_ATTEMPTS = 3;
+    private static final ZoneId GAME_ZONE = GameTime.ZONE;
 
-    private final AttemptRepository attemptRepository;
+    private final RunRepository attemptRepository;
     private final LevelRepository levelRepository;
     private final DailyStatsService dailyStatsService;
     private final TransactionTemplate transactionTemplate;
 
     public AttemptStartService(
-            AttemptRepository attemptRepository,
+            RunRepository attemptRepository,
             LevelRepository levelRepository,
             DailyStatsService dailyStatsService,
             MongoTransactionManager transactionManager
@@ -47,12 +46,22 @@ public class AttemptStartService {
     }
 
     public void start(StartRequest request) {
+        start(request, false);
+    }
+
+    public void startArchive(StartRequest request) {
+        start(request, true);
+    }
+
+    private void start(StartRequest request, boolean archive) {
         validateRequest(request);
 
         LocalDate requestedDate = LocalDate.parse(request.date());
         LocalDate today = LocalDate.now(GAME_ZONE);
 
-        if (requestedDate.isAfter(today)) {
+        if (requestedDate.isAfter(today)
+                || (!archive && !GameDateWindow.isDailyDate(
+                        requestedDate, today))) {
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND,
                     "Bu tarih için oyun başlatılamaz."
@@ -60,24 +69,32 @@ public class AttemptStartService {
         }
 
         for (int attemptNumber = 0;
-             attemptNumber < MAX_ATTEMPTS;
+             attemptNumber < MongoRetry.MAX_ATTEMPTS;
              attemptNumber++) {
             try {
                 transactionTemplate.executeWithoutResult(
-                        status -> insertStartAndCount(request)
+                        status -> insertStartAndCount(request, archive)
                 );
                 return;
             } catch (RuntimeException exception) {
-                boolean retryable = isRetryable(exception);
+                boolean retryable = MongoRetry.retryStartOrResult(exception);
 
-                if (!retryable || attemptNumber == MAX_ATTEMPTS - 1) {
+                if (!retryable || attemptNumber == MongoRetry.MAX_ATTEMPTS - 1) {
                     throw exception;
                 }
             }
         }
     }
 
-    private void insertStartAndCount(StartRequest request) {
+    private void insertStartAndCount(StartRequest request,
+            boolean archive) {
+        LocalDate day = LocalDate.parse(request.date());
+        LocalDate today = LocalDate.now(GAME_ZONE);
+        if (day.isAfter(today)
+                || (!archive && !GameDateWindow.isDailyDate(day, today))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                    "Bu tarih için oyun başlatılamaz.");
+        }
         LevelDocument levelDocument = levelRepository
                 .findByDateAndLangCodeAndStatus(
                         request.date(),
@@ -99,29 +116,23 @@ public class AttemptStartService {
             );
         }
 
-        AttemptDocument existing = attemptRepository
-                .findByUserIdAndDate(request.userId(), request.date())
+        RunDocument existing = attemptRepository
+                .findByUserIdAndDateAndPuzzleIdAndRevisionAndRetryNumber(
+                        request.userId(), request.date(), level.puzzleId(),
+                        level.revision(), 0)
                 .orElse(null);
 
         if (existing != null) {
-            if (existing.puzzleId() != level.puzzleId()
-                    || existing.revision() != level.revision()) {
-                throw new ResponseStatusException(
-                        HttpStatus.CONFLICT,
-                        "Oyuncunun denemesi güncel bölümle eşleşmiyor."
-                );
-            }
-
             return;
         }
 
-        AttemptDocument attempt = new AttemptDocument(
+        RunDocument attempt = new RunDocument(
                 null,
                 request.userId(),
                 request.date(),
                 level.puzzleId(),
                 level.revision(),
-                AttemptDocument.Status.PLAYING,
+                RunDocument.Status.PLAYING,
                 List.of(),
                 0,
                 level.budget(),
@@ -135,30 +146,6 @@ public class AttemptStartService {
 
         attemptRepository.insert(attempt);
         dailyStatsService.recordStart(request.date(), "tr");
-    }
-
-    private boolean isRetryable(RuntimeException exception) {
-        if (exception instanceof DuplicateKeyException
-                || exception instanceof TransientDataAccessException) {
-            return true;
-        }
-
-        Throwable cause = exception;
-
-        while (cause != null) {
-            if (cause instanceof MongoException mongoException
-                    && (mongoException.hasErrorLabel(
-                    "TransientTransactionError"
-            ) || mongoException.hasErrorLabel(
-                    "UnknownTransactionCommitResult"
-            ))) {
-                return true;
-            }
-
-            cause = cause.getCause();
-        }
-
-        return false;
     }
 
     private void validateRequest(StartRequest request) {

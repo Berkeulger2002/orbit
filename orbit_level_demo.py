@@ -2,31 +2,9 @@ import argparse
 import hashlib
 import json
 import random
+from datetime import datetime, timezone
 from collections import Counter
 from functools import lru_cache
-
-
-# Şimdilik deneme sözlüğü. Yayın öncesi kelimeler gözden geçirilmeli.
-WORDS = tuple(dict.fromkeys("""
-ANA ARI ADA AYI ELA EFE KOL KAR KAZ KAS KAT KİL KİR KUL KUR KUM
-SEL SES SOL TAŞ TEL TEN TİP TOK YAZ YOL YÜN GÜL GÖL BAL DAL DİL DİŞ
-MASA KALE DERE KEDİ AYNA IŞIK ELMA ARPA KAPI SARI MAVİ KARA KAYA
-HAVA ODAK KAŞE İPEK ALEV AĞAÇ KURU KUYU MOLA
-YEMEK ŞEKER KAFES FIRIN KİTAP KALEM ÇİLEK SİMİT SAKIZ
-BALIK DENİZ BULUT GÜNEŞ SEPET KOVAN KEMER MERAK SİYAH BEYAZ
-BAHAR ÇORAP KİRAZ ARMUT SÜTUN PAZAR KÖPRÜ KÜREK ÇANTA KARGO KABAK
-ÇİÇEK KAHVE BAHÇE
-BARDAK TAVŞAN KUMSAL YASTIK GÖZLÜK KAMERA KARTAL TERLİK SANDIK
-KİRPİK YAPRAK YAĞMUR YILDIZ
-MERHABA KANARYA FIRINCI KIRMIZI KESTANE PENCERE PAZARCI
-TİYATRO OYUNCAK FABRİKA KUMANYA MERDANE GÜNEŞLİ KİTAPÇI
-ÇİLEKLİ MÜZİKAL BALIKÇI
-""".split()))
-
-WORDS_BY_LENGTH = {
-    length: tuple(word for word in WORDS if len(word) == length)
-    for length in range(3, 8)
-}
 
 
 # Aynı ana seed'den kelime seçimi ve başlangıç dizilimi için ayrı,
@@ -177,6 +155,27 @@ def templates():
                 slots.append(("H", [(left + x, y) for x in range(length)]))
             result.append(("star", 6, 7, slots))
 
+    # Yeni iki şekil: karşılıklı kollar ve beş kelimelik basamak.
+    for mirror in (False, True):
+        flip = (lambda x: 5 - x) if mirror else (lambda x: x)
+        fan = [
+            ("H", [(x, 3) for x in range(6)]),
+            ("V", [(flip(0), y) for y in range(1, 4)]),
+            ("V", [(flip(2), y) for y in range(3, 8)]),
+            ("V", [(flip(5), y) for y in range(4)]),
+        ]
+        result.append(("fan", 6, 8, fan))
+        steps = [
+            ("H", [(flip(x), 0) for x in range(4)]),
+            ("V", [(flip(3), y) for y in range(4)]),
+            ("H", [(flip(x), 3) for x in range(3, 6)]),
+            ("V", [(flip(5), y) for y in range(3, 7)]),
+            ("H", [(flip(x), 6) for x in range(2, 6)]),
+        ]
+        if mirror:
+            steps = [(d, list(reversed(c)) if d == "H" else c) for d, c in steps]
+        result.append(("steps", 6, 7, steps))
+
     return result
 
 
@@ -208,10 +207,23 @@ def shape_valid(slots):
 
 # Her çağrıda kelime konumlarını sıfırdan kurar. Yeni kelime en az bir
 # öncekine kesişir; şekil bitince boş kenarları kırparak tahta boyutunu bulur.
-def freeform_template(rng, word_count):
+def freeform_template(rng, word_count, min_length=3, max_length=7, lengths=None):
     for _ in range(40):
+        remaining = list(lengths) if lengths else None
+        if remaining is not None:
+            rng.shuffle(remaining)
         direction = rng.choice(("H", "V"))
-        length = rng.randint(3, 6 if direction == "H" else 7)
+        if remaining is None and (min_length, max_length) == (3, 7):
+            length = rng.randint(3, 6 if direction == "H" else 7)
+        else:
+            possible = ([n for n in remaining if n <= (6 if direction == "H" else 7)]
+                        if remaining is not None else
+                        list(range(min_length, min(max_length, 6 if direction == "H" else 7) + 1)))
+            if not possible:
+                continue
+            length = rng.choice(possible)
+        if remaining is not None:
+            remaining.remove(length)
         x = rng.randrange(7 - length) if direction == "H" else rng.randrange(6)
         y = rng.randrange(8) if direction == "H" else rng.randrange(9 - length)
         first = [
@@ -238,7 +250,15 @@ def freeform_template(rng, word_count):
                     continue
 
                 anchor_x, anchor_y = rng.choice(anchors)
-                new_length = rng.randint(3, 6 if new_direction == "H" else 7)
+                if remaining is None and (min_length, max_length) == (3, 7):
+                    new_length = rng.randint(3, 6 if new_direction == "H" else 7)
+                else:
+                    possible = ([n for n in remaining if n <= (6 if new_direction == "H" else 7)]
+                                if remaining is not None else
+                                list(range(min_length, min(max_length, 6 if new_direction == "H" else 7) + 1)))
+                    if not possible:
+                        continue
+                    new_length = rng.choice(possible)
                 crossing_at = rng.randrange(new_length)
                 start_x = anchor_x - crossing_at if new_direction == "H" else anchor_x
                 start_y = anchor_y if new_direction == "H" else anchor_y - crossing_at
@@ -257,6 +277,8 @@ def freeform_template(rng, word_count):
                         [*slots, (new_direction, coords)]):
                     continue
                 slots.append((new_direction, coords))
+                if remaining is not None:
+                    remaining.remove(new_length)
                 break
             else:
                 break
@@ -320,7 +342,7 @@ def exact_par(start, solution):
 
 # Bir şeklin kelime yuvalarını sözlükteki kelimelerle doldurur.
 # Kesişen hücrelerde aynı harfin bulunmasını şart koşar; dolmazsa None döner.
-def make_board(template, rng):
+def make_board(template, rng, words_by_length):
     family, cols, rows, slots = template
     chosen = [None] * len(slots)
     letters = {}
@@ -331,7 +353,7 @@ def make_board(template, rng):
             return True
 
         _, coords = slots[index]
-        options = list(WORDS_BY_LENGTH[len(coords)])
+        options = list(words_by_length.get(len(coords), ()))
         rng.shuffle(options)
 
         for word in options:
@@ -399,12 +421,7 @@ def make_board(template, rng):
     return family, cols, rows, cells, words, solution
 
 
-# Sözlükle doldurulamayan şekilleri seçime katma.
-TEMPLATES = [
-    (index, item)
-    for index, item in enumerate(ALL_TEMPLATES)
-    if make_board(item, random.Random(0)) is not None
-]
+TEMPLATES = list(enumerate(ALL_TEMPLATES))
 
 
 # Yanlış yerdeki harfleri, ait olduğu kelimede gerekenler ve başka yerde
@@ -477,7 +494,7 @@ def cyclic_shuffle(solution, rng):
 
 # Bir başlangıcın hediye harf, çözülmüş kelime, harf dağılımı ve
 # tahta büyüklüğüne göre par koşullarını sağlayıp sağlamadığını denetler.
-def valid_start(start, solution, words):
+def valid_start(start, solution, words, min_par=None, max_par=None):
     gifts = round(len(solution) * 0.25)
 
     correct = {
@@ -515,12 +532,16 @@ def valid_start(start, solution, words):
 
     minimum_par = max(2, round(len(solution) * 0.38))
     maximum_par = min(len(solution) - 1, round(len(solution) * 0.75))
+    if min_par is not None:
+        minimum_par = max(minimum_par, min_par)
+    if max_par is not None:
+        maximum_par = min(maximum_par, max_par)
     return (start, par, kinds) if minimum_par <= par <= maximum_par else None
 
 
 # Seçilen karıştırma yöntemiyle aday başlangıçlar üretir.
 # target yöntemi geçerli adaylar arasından hedef par'a yakın olanı seçer.
-def choose_start(solution, words, seed, method):
+def choose_start(solution, words, seed, method, min_par=None, max_par=None):
     rng = random.Random(derived_seed(seed, f"start:{method}"))
     best = None
     attempts = 2500 if method != "target" else 3000
@@ -537,7 +558,7 @@ def choose_start(solution, words, seed, method):
             else rng.sample(solution, len(solution))
         )
 
-        candidate = valid_start(start, solution, words)
+        candidate = valid_start(start, solution, words, min_par, max_par)
 
         if candidate is None:
             continue
@@ -546,7 +567,9 @@ def choose_start(solution, words, seed, method):
             return candidate[0], candidate[1]
 
         _, par, kinds = candidate
-        target_par = round(len(solution) * 0.55)
+        target_par = ((min_par + max_par) / 2 if min_par is not None and max_par is not None
+                      else min_par if min_par is not None else max_par if max_par is not None
+        else round(len(solution) * 0.55))
         score = (
             -abs(par - target_par),
             kinds["in_word"],
@@ -563,7 +586,7 @@ def choose_start(solution, words, seed, method):
 
 
 # Tahta ve başlangıç dizilimini backend'in beklediği JSON sözleşmesine dönüştürür.
-def level_payload(board, start, par, template_id):
+def level_payload(board, start, par, template_id, extra_moves=5):
     _, cols, rows, cells, words, solution = board
     return {
         "schemaVersion": 1,
@@ -579,39 +602,102 @@ def level_payload(board, start, par, template_id):
         "solution": solution,
         "start": start,
         "par": par,
-        "budget": par + 5,
+        "budget": par + extra_moves,
     }
 
 
+def load_approved_words(path):
+    with open(path, encoding="utf-8") as handle:
+        source = json.load(handle)
+    excluded = set(source.get("excluded", ()))
+    tiers = {}
+    by_length = {length: [] for length in range(3, 8)}
+    for item in source["words"]:
+        if item.get("status", "ok") != "ok":
+            continue
+        word = item["word"]
+        if word in excluded:
+            continue
+        if not 3 <= len(word) <= 7 or word in tiers:
+            continue
+        tiers[word] = item.get("tier") or 3
+        by_length[len(word)].append(word)
+    for values in by_length.values():
+        values.sort()
+    if not any(by_length.values()):
+        raise ValueError("Onaylı ve tekrar kuralına uygun kelime bulunamadı.")
+    return by_length, tiers, source["wordListVersion"], len(excluded)
+
+
+def attach_generation(level, metadata, tiers):
+    if metadata is not None:
+        chosen = ["".join(level["solution"][cell] for cell in word["cells"])
+                  for word in level["words"]]
+        level["generation"] = {
+            **metadata,
+            "avgTier": sum(tiers[word] for word in chosen) / len(chosen),
+            "words": chosen,
+        }
+    return level
+
+
 # Seed'e göre önce serbest yerleşim dener; gerekirse hazır ailelere döner.
-# Üç yöntemle de oynanabilen aynı tahtayı kullanıp API'ye uygun seviye döndürür.
-def generate(seed, method="shuffle", family="auto"):
+# Aynı tahtanın üç başlangıç yöntemiyle de oynanabilir olmasını sağlar.
+def generate(seed, method="shuffle", family="auto", word_count=None,
+             min_length=3, max_length=7, lengths=None,
+             min_par=None, max_par=None, extra_moves=5,
+             lexicon=None, generation_metadata=None, tiers=None,
+             release=False):
     if method not in ("shuffle", "cycles", "target"):
         raise ValueError(
             "Yöntem shuffle, cycles veya target olmalı."
         )
 
-    if family not in ("auto", "freeform", "cross", "fork", "chain",
+    if family not in ("auto", "freeform", "handmade", "cross", "fork", "chain",
                       "tower", "comb", "bend", "ladder", "bridge",
-                      "spine", "star"):
+                      "spine", "star", "fan", "steps"):
         raise ValueError("Geçersiz tahta biçimi.")
+    if word_count is not None and not 2 <= word_count <= 6:
+        raise ValueError("Kelime sayısı 2–6 arasında olmalı.")
+    if not 3 <= min_length <= max_length <= 7:
+        raise ValueError("Kelime uzunluğu 3–7 arasında olmalı.")
+    if lengths is not None:
+        if not 2 <= len(lengths) <= 6 or any(not min_length <= n <= max_length for n in lengths):
+            raise ValueError("Uzunluk listesi 2–6 sayı içermeli ve aralığa uymalı.")
+        if word_count is not None and word_count != len(lengths):
+            raise ValueError("Uzunluk sayısı seçilen kelime sayısına eşit olmalı.")
+        word_count = len(lengths)
+    if (min_par is not None and min_par < 2) or (max_par is not None and max_par < 2):
+        raise ValueError("Par sınırı en az 2 olmalı.")
+    if min_par is not None and max_par is not None and min_par > max_par:
+        raise ValueError("En küçük par, en büyük par'ı aşamaz.")
+    if not 0 <= extra_moves <= 10:
+        raise ValueError("Ek hamle hakkı 0–10 arasında olmalı.")
+    if release and (family != "handmade" or word_count not in (4, 5)
+                    or min_length != 3 or max_length != 6
+                    or min_par != 8 or max_par != 11 or extra_moves != 5):
+        raise ValueError("Yayın üretimi GDD sınırlarını kullanmalı.")
 
     requested_family = family
+    if lexicon is None:
+        raise ValueError("Üretim için onaylı kelime kaynağı gerekli.")
+    words_by_length = lexicon
+    available_templates = TEMPLATES
     word_rng = random.Random(derived_seed(seed, "words"))
     if requested_family in ("auto", "freeform"):
         layout_rng = random.Random(derived_seed(seed, "layout"))
-        word_count = (2, 3, 4, 5, 6)[seed % 5]
+        free_count = word_count if word_count is not None else (2, 3, 4, 5, 6)[seed % 5]
 
         for _ in range(45):
-            layout = freeform_template(layout_rng, word_count)
+            layout = freeform_template(layout_rng, free_count, min_length, max_length, lengths)
             if layout is None:
                 continue
-            board = make_board(layout, word_rng)
+            board = make_board(layout, word_rng, words_by_length)
             if board is None:
                 continue
             _, _, _, cells, words, solution = board
             starts = {
-                name: choose_start(solution, words, seed, name)
+                name: choose_start(solution, words, seed, name, min_par, max_par)
                 for name in ("shuffle", "cycles", "target")
             }
             if not all(item is not None for item in starts.values()):
@@ -620,45 +706,58 @@ def generate(seed, method="shuffle", family="auto"):
             signature = hashlib.sha256(
                 repr(layout[3]).encode("utf-8")
             ).hexdigest()[:8]
-            return level_payload(
+            suffix = "words"
+            level = level_payload(
                 board, start, par,
-                f"freeform-{word_count}-{signature}-demo"
+                f"freeform-{free_count}-{signature}-{suffix}", extra_moves
             )
+            return attach_generation(level, generation_metadata, tiers)
 
         if requested_family == "freeform":
-            raise RuntimeError("Bu seed için serbest tahta üretilemedi.")
+            raise RuntimeError("Seçilen koşullarda serbest tahta bulunamadı; sınırları genişlet veya seed değiştir.")
 
-    order = list(range(len(TEMPLATES)))
+    # Eski ailelerin seed sırasını yeni şekiller eklense de koru.
+    order = [i for i, (_, template) in enumerate(available_templates)
+             if template[0] not in ("fan", "steps")]
+    if not order:
+        raise RuntimeError("Uygun tahta şablonu bulunamadı.")
     random.Random(2026).shuffle(order)
 
     offset = seed % len(order)
     order = order[offset:] + order[:offset]
+    order.extend(i for i, (_, template) in enumerate(available_templates)
+                 if template[0] in ("fan", "steps"))
     if requested_family == "auto":
         families = ("cross", "fork", "chain", "tower", "comb",
-                    "bend", "ladder", "bridge", "spine", "star")
+                    "bend", "ladder", "bridge", "spine", "star", "fan", "steps")
         preferred = families[seed % len(families)]
-        order.sort(key=lambda index: TEMPLATES[index][1][0] != preferred)
+        order.sort(key=lambda index: available_templates[index][1][0] != preferred)
 
     for candidate in order:
-        shape_id, template = TEMPLATES[candidate]
-        if requested_family != "auto" and template[0] != requested_family:
+        shape_id, template = available_templates[candidate]
+        if requested_family not in ("auto", "handmade") and template[0] != requested_family:
+            continue
+        slot_lengths = [len(coords) for _, coords in template[3]]
+        if word_count is not None and len(slot_lengths) != word_count:
+            continue
+        if any(not min_length <= n <= max_length for n in slot_lengths):
+            continue
+        if lengths is not None and sorted(slot_lengths) != sorted(lengths):
             continue
 
         for _ in range(5):
-            board = make_board(template, word_rng)
+            board = make_board(template, word_rng, words_by_length)
 
             if board is None:
                 continue
 
             board_family, cols, rows, cells, words, solution = board
+            if release and not 15 <= len(cells) <= 20:
+                continue
 
-            # Karşılaştırma için aynı tahta her üç yöntemle de
-            # başlangıç dizilimi üretebilmeli.
-            starts = {
-                name: choose_start(solution, words, seed, name)
-                for name in ("shuffle", "cycles", "target")
-            }
-
+            methods = (method,) if release else ("shuffle", "cycles", "target")
+            starts = {name: choose_start(solution, words, seed, name, min_par, max_par)
+                      for name in methods}
             if all(item is not None for item in starts.values()):
                 break
         else:
@@ -666,12 +765,13 @@ def generate(seed, method="shuffle", family="auto"):
 
         start, par = starts[method]
 
-        return level_payload(
-            board, start, par, f"{board_family}-{shape_id + 1:02d}-demo"
-        )
+        suffix = "words"
+        level = level_payload(board, start, par,
+                              f"{board_family}-{shape_id + 1:02d}-{suffix}", extra_moves)
+        return attach_generation(level, generation_metadata, tiers)
 
     raise RuntimeError(
-        "Bu seed için uygun tahta üretilemedi."
+        "Bu şekil ve sınırlarla uygun tahta bulunamadı; uzunluk/par aralığını genişlet veya seed değiştir."
     )
 
 
@@ -692,6 +792,15 @@ def main():
         choices=("shuffle", "cycles", "target"),
         default="shuffle",
     )
+    parser.add_argument("--word-count", type=int)
+    parser.add_argument("--min-length", type=int, default=3)
+    parser.add_argument("--max-length", type=int, default=7)
+    parser.add_argument("--lengths", help="Virgülle ayrılmış kesin kelime uzunlukları")
+    parser.add_argument("--min-par", type=int)
+    parser.add_argument("--max-par", type=int)
+    parser.add_argument("--extra-moves", type=int, default=5)
+    parser.add_argument("--words-file", required=True,
+                        help="Onaylı kelimeler ve yakın tarih dışlamaları JSON dosyası")
     parser.add_argument(
         "--compare",
         action="store_true",
@@ -699,14 +808,32 @@ def main():
     parser.add_argument(
         "--family", choices=("auto", "freeform", "cross", "fork", "chain", "tower",
                              "comb", "bend", "ladder", "bridge", "spine",
-                             "star"),
+                             "star", "fan", "steps"),
         default="auto",
     )
     args = parser.parse_args()
+    try:
+        lengths = tuple(int(n) for n in args.lengths.split(",")) if args.lengths else None
+    except ValueError:
+        parser.error("Uzunluklar virgülle ayrılmış tam sayılar olmalı.")
+    settings = dict(word_count=args.word_count, min_length=args.min_length,
+                    max_length=args.max_length, lengths=lengths,
+                    min_par=args.min_par, max_par=args.max_par,
+                    extra_moves=args.extra_moves)
+    lexicon, tiers, version, excluded_count = load_approved_words(args.words_file)
+    settings.update(lexicon=lexicon, tiers=tiers,
+                    generation_metadata={
+                            "wordListVersion": version,
+                            "seed": args.seed,
+                            "method": args.method,
+                            "generatorVersion": "mixed-v4",
+                            "recentWordsExcluded": excluded_count,
+            "generatedAt": datetime.now(timezone.utc).isoformat(),
+                    })
 
     if args.compare:
         levels = {
-            method: generate(args.seed, method, args.family)
+            method: generate(args.seed, method, args.family, **settings)
             for method in ("shuffle", "cycles", "target")
         }
 
@@ -750,7 +877,7 @@ def main():
             indent=2,
         ))
     else:
-        level = generate(args.seed, args.method, args.family)
+        level = generate(args.seed, args.method, args.family, **settings)
 
         print(json.dumps(
             level,

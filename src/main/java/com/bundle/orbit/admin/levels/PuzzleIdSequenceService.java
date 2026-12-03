@@ -13,7 +13,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class PuzzleIdSequenceService {
 
-    private static final String COLLECTION = "orbit-counters";
+    private static final String COLLECTION = "counters";
     private static final String COUNTER_ID = "puzzle-id";
 
     private final MongoTemplate mongoTemplate;
@@ -49,17 +49,7 @@ public class PuzzleIdSequenceService {
             return;
         }
 
-        long highestCurrent = highestPuzzleId(
-                "level-list",
-                "puzzleId"
-        );
-
-        long highestArchived = highestPuzzleId(
-                "level-history",
-                "payload.puzzleId"
-        );
-
-        long highest = Math.max(highestCurrent, highestArchived);
+        long highest = highestPuzzleId("levels", "puzzleId");
 
         try {
             mongoTemplate.insert(

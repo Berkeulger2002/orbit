@@ -1,6 +1,6 @@
 package com.bundle.orbit.stats.reconciliation;
 
-import com.bundle.orbit.attempt.AttemptDocument;
+import com.bundle.orbit.attempt.RunDocument;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -35,10 +35,11 @@ public class StatsReconciliationService {
         // Hatalı bir tarihle onarım yapılmasını önler.
         LocalDate.parse(date);
 
-        List<AttemptDocument> attempts = mongoTemplate.find(
+        List<RunDocument> attempts = mongoTemplate.find(
                 new Query(Criteria.where("date").is(date)
+                        .and("superseded").ne(true)
                         .and("retryNumber").is(0)),
-                AttemptDocument.class
+                RunDocument.class
         );
 
         long started = attempts.size();
@@ -55,7 +56,7 @@ public class StatsReconciliationService {
 
         Set<String> verifiedUsers = new HashSet<>();
 
-        for (AttemptDocument attempt : attempts) {
+        for (RunDocument attempt : attempts) {
             if (!Boolean.TRUE.equals(attempt.verified())) {
                 continue;
             }

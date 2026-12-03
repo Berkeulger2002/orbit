@@ -34,6 +34,20 @@ public class AttemptResultController {
             String authorization,
             @RequestBody ResultRequest request
     ) {
+        return submit(authorization, request, false);
+    }
+
+    @PostMapping("/archive/result")
+    public AttemptResultService.ResultResponse submitArchive(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false)
+            String authorization,
+            @RequestBody ResultRequest request
+    ) {
+        return submit(authorization, request, true);
+    }
+
+    private AttemptResultService.ResultResponse submit(
+            String authorization, ResultRequest request, boolean archive) {
         if (request == null) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -47,6 +61,7 @@ public class AttemptResultController {
         );
 
         playerRateLimiter.check(request.userId());
-        return attemptResultService.submit(request);
+        return archive ? attemptResultService.submitArchive(request)
+                : attemptResultService.submit(request);
     }
 }

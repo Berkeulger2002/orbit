@@ -1,6 +1,7 @@
 package com.bundle.orbit.level;
 
 import java.util.List;
+import org.springframework.data.mongodb.core.mapping.Field;
 
 public record LevelPayload(
         int schemaVersion,
@@ -19,10 +20,10 @@ public record LevelPayload(
         int budget
 ) {
 
-    public record Cell(int id, int x, int y) {
+    public record Cell(@Field("id") int id, int x, int y) {
     }
 
-    public record Word(int id, Direction dir, List<Integer> cells) {
+    public record Word(@Field("id") int id, Direction dir, List<Integer> cells) {
     }
 
     public enum Direction {

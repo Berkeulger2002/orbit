@@ -8,11 +8,14 @@ import org.springframework.web.server.ResponseStatusException;
 public class GuestAuthorizationService {
 
     private final GuestSessionService guestSessionService;
+    private final HostTokenVerifier hostTokens;
 
     public GuestAuthorizationService(
-            GuestSessionService guestSessionService
+            GuestSessionService guestSessionService,
+            HostTokenVerifier hostTokens
     ) {
         this.guestSessionService = guestSessionService;
+        this.hostTokens = hostTokens;
     }
 
     public String requireUserId(String authorization) {
@@ -27,6 +30,9 @@ public class GuestAuthorizationService {
         }
 
         String token = authorization.substring(7);
+        if (token.startsWith("host.")) {
+            return hostTokens.requireUserId(token);
+        }
         return guestSessionService.resolveUserId(token);
     }
 

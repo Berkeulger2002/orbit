@@ -1,5 +1,7 @@
 package com.bundle.orbit.level.service;
 
+import com.bundle.orbit.level.LevelPayload;
+
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.HashMap;
@@ -7,8 +9,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
-import com.bundle.orbit.level.LevelPayload;
 
 public final class LevelContractValidator {
 
@@ -86,7 +86,8 @@ public final class LevelContractValidator {
         require(
                 level.par() >= 1
                         && level.par() <= cellCount - 1
-                        && level.budget() == level.par() + 5,
+                        && level.budget() >= level.par()
+                        && level.budget() <= level.par() + 10,
                 "par veya budget değeri geçersiz."
         );
 

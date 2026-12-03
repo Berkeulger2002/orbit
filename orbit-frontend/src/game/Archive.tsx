@@ -5,7 +5,7 @@ type Props = {
   session: Session | null;
   sessionError: string;
   onClose: () => void;
-  onChoose: (date: string) => void;
+  onChoose: (day: ArchiveDay) => void;
   onToday: () => void;
 };
 
@@ -112,7 +112,7 @@ export default function Archive({ session, sessionError, onClose, onChoose, onTo
                 const item = dayMap.get(date);
                 return <button type="button" key={date} disabled={!item}
                   className={`archive-day ${date === today ? 'archive-day--today' : ''}`}
-                  onClick={() => onChoose(date)}>
+                  onClick={() => { if (item) onChoose(item); }}>
                   <span>{new Intl.DateTimeFormat('tr-TR', { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`))}</span>
                   <strong>{shortDate(date)}</strong>
 

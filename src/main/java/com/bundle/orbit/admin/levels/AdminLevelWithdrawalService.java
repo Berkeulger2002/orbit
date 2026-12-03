@@ -1,5 +1,6 @@
 package com.bundle.orbit.admin.levels;
 
+import com.bundle.orbit.config.GameTime;
 import com.bundle.orbit.level.LevelDocument;
 import org.springframework.data.mongodb.MongoTransactionManager;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -19,7 +20,7 @@ import java.time.format.DateTimeParseException;
 public class AdminLevelWithdrawalService {
 
     private static final ZoneId GAME_ZONE =
-            ZoneId.of("Europe/Istanbul");
+            GameTime.ZONE;
 
     private final MongoTemplate mongoTemplate;
     private final TransactionTemplate transactionTemplate;
@@ -64,6 +65,7 @@ public class AdminLevelWithdrawalService {
         Query dayQuery = new Query(
                 Criteria.where("date").is(date)
                         .and("langCode").is(langCode)
+                        .and("status").is(LevelDocument.Status.APPROVED)
         );
 
         LevelDocument current = mongoTemplate.findOne(

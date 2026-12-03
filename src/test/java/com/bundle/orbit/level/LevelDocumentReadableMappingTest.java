@@ -12,11 +12,10 @@ import org.springframework.data.mongodb.core.mapping.MongoMappingContext;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.bundle.orbit.level.LevelDocument;
-import com.bundle.orbit.level.LevelHistoryDocument;
 
 class LevelDocumentReadableMappingTest {
     @Test
-    void storesReadableRowsAndRetainsPlayableBoard() throws Exception {
+    void storesReadableBoardRowsBesidePlayableFields() throws Exception {
         List<LevelPayload.Cell> cells = List.of(
                 new LevelPayload.Cell(0, 1, 0),
                 new LevelPayload.Cell(1, 0, 1),
@@ -35,9 +34,6 @@ class LevelDocumentReadableMappingTest {
                 3, 8, null, "local-demo", null,
                 LevelDocument.Status.APPROVED, Instant.now(), Instant.now(), "demo");
 
-        assertEquals("Dikey MASA · Yatay KALE", level.wordTexts());
-        assertEquals(List.of("·M··", "KALE", "·S··", "·A··"), level.solutionRows());
-        assertEquals(List.of("·A··", "EASK", "·L··", "·M··"), level.startRows());
 
         MongoMappingContext context = new MongoMappingContext();
         MongoCustomConversions conversions = new MongoCustomConversions(List.of());
@@ -50,10 +46,17 @@ class LevelDocumentReadableMappingTest {
         Document stored = new Document();
         converter.write(level, stored);
         assertFalse(stored.containsKey("board"));
-        assertEquals("1,0;0,1;1,1;2,1;3,1;1,2;1,3", stored.getString("cells"));
-        assertEquals("V:0,2,5,6;H:1,2,3,4", stored.getString("words"));
-        assertEquals("M|K|A|L|E|S|A", stored.getString("solution"));
-        assertEquals("·M·· / KALE / ·S·· / ·A··", stored.getString("solutionRows"));
+        assertEquals("Dikey MASA · Yatay KALE", stored.getString("wordTexts"));
+        assertEquals(List.of("·M··", "KALE", "·S··", "·A··"),
+                stored.getList("solutionRows", String.class));
+        assertEquals(List.of("·A··", "EASK", "·L··", "·M··"),
+                stored.getList("startRows", String.class));
+        assertEquals(7, stored.getList("cells", Document.class).size());
+        assertEquals(2, stored.getList("words", Document.class).size());
+        assertEquals(0, stored.getList("cells", Document.class).get(0).get("id"));
+        assertEquals(0, stored.getList("words", Document.class).get(0).get("id"));
+        assertEquals(List.of("M", "K", "A", "L", "E", "S", "A"),
+                stored.getList("solution", String.class));
 
         LevelDocument restored = converter.read(LevelDocument.class, stored);
         assertEquals("plus", restored.payload().templateId());
@@ -61,13 +64,18 @@ class LevelDocumentReadableMappingTest {
         assertEquals(level.cells(), restored.cells());
         assertEquals(level.words(), restored.words());
 
-        LevelHistoryDocument history = new LevelHistoryDocument(null, level.date(),
-                level.langCode(), level.revision(), level.payload(), Instant.now());
-        Document archived = new Document();
-        converter.write(history, archived);
-        assertFalse(archived.containsKey("payload"));
-        assertEquals("V:0,2,5,6;H:1,2,3,4", archived.getString("words"));
-        LevelHistoryDocument restoredHistory = converter.read(LevelHistoryDocument.class, archived);
-        assertEquals(level.payload(), restoredHistory.payload());
+        Document older = new Document(stored);
+        older.remove("wordTexts");
+        older.remove("solutionRows");
+        older.remove("startRows");
+        LevelDocument restoredOlder = converter.read(LevelDocument.class, older);
+        assertEquals(List.of("·M··", "KALE", "·S··", "·A··"),
+                restoredOlder.solutionRows());
+
+        Document retired = new Document(stored);
+        retired.put("status", "RETIRED");
+        LevelDocument restoredRetired = converter.read(LevelDocument.class, retired);
+        assertEquals(LevelDocument.Status.RETIRED, restoredRetired.status());
+        assertEquals(level.payload(), restoredRetired.payload());
     }
 }

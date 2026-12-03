@@ -1,17 +1,11 @@
 package com.bundle.orbit.stats;
 
 import org.springframework.data.annotation.Id;
-import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.util.Map;
 
 @Document(collection = "daily-stats")
-@CompoundIndex(
-        name = "date_lang_unique",
-        def = "{'date': 1, 'langCode': 1}",
-        unique = true
-)
 public class DailyStatsDocument {
 
     @Id

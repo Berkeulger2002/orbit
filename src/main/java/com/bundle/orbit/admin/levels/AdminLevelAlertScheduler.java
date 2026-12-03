@@ -1,5 +1,6 @@
 package com.bundle.orbit.admin.levels;
 
+import com.bundle.orbit.config.GameTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Configuration;
@@ -19,7 +20,7 @@ public class AdminLevelAlertScheduler {
         this.calendarService = calendarService;
     }
 
-    @Scheduled(cron = "0 0 18 * * *", zone = "Europe/Istanbul")
+    @Scheduled(cron = "0 0 18 * * *", zone = GameTime.ZONE_NAME)
     public void checkUpcomingLevels() {
         AdminLevelCalendarService.AlertSummary alerts =
                 calendarService.getAlerts("tr");

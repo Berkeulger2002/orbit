@@ -36,6 +36,21 @@ public class AttemptStartController {
             String authorization,
             @RequestBody StartRequest request
     ) {
+        start(authorization, request, false);
+    }
+
+    @PostMapping("/archive/start")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void startArchive(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false)
+            String authorization,
+            @RequestBody StartRequest request
+    ) {
+        start(authorization, request, true);
+    }
+
+    private void start(String authorization, StartRequest request,
+            boolean archive) {
         if (request == null) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -49,6 +64,7 @@ public class AttemptStartController {
         );
 
         playerRateLimiter.check(request.userId());
-        attemptStartService.start(request);
+        if (archive) attemptStartService.startArchive(request);
+        else attemptStartService.start(request);
     }
 }

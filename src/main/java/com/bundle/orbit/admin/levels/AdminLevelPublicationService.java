@@ -1,58 +1,59 @@
 package com.bundle.orbit.admin.levels;
 
-import com.bundle.orbit.attempt.AttemptDocument;
+import com.bundle.orbit.infrastructure.MongoRetry;
+import com.bundle.orbit.config.GameTime;
 import com.bundle.orbit.level.service.LevelContractValidator;
 import com.bundle.orbit.level.LevelDocument;
-import com.bundle.orbit.level.LevelHistoryDocument;
-import com.bundle.orbit.level.StandbyLevelDocument;
+import com.bundle.orbit.attempt.RunDocument;
 import com.bundle.orbit.stats.daily.DailyStatsService;
 import com.bundle.orbit.stats.user.UserStatsService;
-import com.mongodb.MongoException;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.dao.TransientDataAccessException;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.MongoTransactionManager;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
-import java.util.HashSet;
-import java.util.List;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.List;
 import java.util.Set;
 
 @Service
 public class AdminLevelPublicationService {
 
-    private static final int MAX_TRANSACTION_ATTEMPTS = 3;
+    private static final ZoneId ISTANBUL = GameTime.ZONE;
 
     private final MongoTemplate mongoTemplate;
-    private final AdminLevelPublicationPlanner planner;
-    private final AdminLevelPublicationPolicy policy;
     private final PuzzleIdSequenceService puzzleIdSequence;
     private final DailyStatsService dailyStatsService;
     private final UserStatsService userStatsService;
+    private final PublicationWordRepository wordRepository;
     private final TransactionTemplate transactionTemplate;
 
     public AdminLevelPublicationService(
             MongoTemplate mongoTemplate,
-            AdminLevelPublicationPlanner planner,
-            AdminLevelPublicationPolicy policy,
             PuzzleIdSequenceService puzzleIdSequence,
             DailyStatsService dailyStatsService,
             UserStatsService userStatsService,
+            PublicationWordRepository wordRepository,
             MongoTransactionManager transactionManager
     ) {
         this.mongoTemplate = mongoTemplate;
-        this.planner = planner;
-        this.policy = policy;
         this.puzzleIdSequence = puzzleIdSequence;
         this.dailyStatsService = dailyStatsService;
         this.userStatsService = userStatsService;
+        this.wordRepository = wordRepository;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -86,8 +87,7 @@ public class AdminLevelPublicationService {
             );
         }
 
-        AdminLevelPublicationPlanner.PublicationPlan plan =
-                planner.prepare(date, langCode, emergency);
+        PublicationPlan plan = prepare(date, langCode, emergency);
 
         // Sayaç transaction dışında çalışır. Yayın başarısız olursa
         // numarada boşluk kalabilir; aynı numara tekrar verilmez.
@@ -96,13 +96,12 @@ public class AdminLevelPublicationService {
                 : plan.previous().puzzleId();
 
         for (int attemptNumber = 0;
-             attemptNumber < MAX_TRANSACTION_ATTEMPTS;
+             attemptNumber < MongoRetry.MAX_ATTEMPTS;
              attemptNumber++) {
             try {
                 PublicationResult result = transactionTemplate.execute(
                         status -> writeWithinTransaction(
                                 plan,
-                                emergency,
                                 approvedBy,
                                 puzzleId,
                                 standbyId
@@ -123,11 +122,11 @@ public class AdminLevelPublicationService {
                         exception
                 );
             } catch (RuntimeException exception) {
-                if (!isRetryable(exception)) {
+                if (!MongoRetry.retryTransient(exception)) {
                     throw exception;
                 }
 
-                if (attemptNumber == MAX_TRANSACTION_ATTEMPTS - 1) {
+                if (attemptNumber == MongoRetry.MAX_ATTEMPTS - 1) {
                     throw new ResponseStatusException(
                             HttpStatus.CONFLICT,
                             "Eşzamanlı işlem nedeniyle bölüm yayımlanamadı; yeniden deneyin.",
@@ -140,40 +139,103 @@ public class AdminLevelPublicationService {
         throw new IllegalStateException("Seviye yayımlama işlemi tamamlanamadı.");
     }
 
+    private PublicationPlan prepare(String date, String langCode,
+            boolean emergency) {
+        if (langCode == null || langCode.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Dil kodu zorunludur.");
+        }
+
+        LevelDocument previous = findCurrent(date, langCode);
+        Action action = decide(date, previous != null);
+        if (action == Action.REPLACE_LIVE_EMERGENCY && !emergency) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Bugünün bölümünü değiştirmek için emergency=true gerekli.");
+        }
+        if (emergency && action != Action.REPLACE_LIVE_EMERGENCY) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Acil değiştirme yalnızca bugünün yayımlanmış bölümüne uygulanabilir.");
+        }
+        LevelDocument standby = findOldestApproved(langCode)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Bu dil için onaylı yedek seviye bulunamadı."));
+        int nextRevision = previous == null ? 1 : previous.revision() + 1;
+        return new PublicationPlan(date, langCode, action, standby,
+                previous, nextRevision);
+    }
+
+    private LevelDocument findCurrent(String date, String langCode) {
+        Query query = new Query(Criteria.where("date").is(date)
+                .and("langCode").is(langCode)
+                .and("status").ne(LevelDocument.Status.RETIRED));
+        return mongoTemplate.findOne(query, LevelDocument.class);
+    }
+
+    private Optional<LevelDocument> findOldestApproved(String langCode) {
+        Query query = new Query(Criteria.where("langCode").is(langCode)
+                .and("date").is(null)
+                .and("status").is(LevelDocument.Status.APPROVED)
+                .and("approvedAt").ne(null));
+        query.with(Sort.by(Sort.Direction.ASC, "createdAt"));
+        return Optional.ofNullable(mongoTemplate.findOne(
+                query, LevelDocument.class));
+    }
+
+    private Action decide(String date, boolean levelAlreadyExists) {
+        LocalDate targetDate = parseDate(date);
+        LocalDate today = LocalDate.now(ISTANBUL);
+        if (targetDate.isBefore(today)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Geçmiş bir günün seviyesi değiştirilemez.");
+        }
+        if (!levelAlreadyExists) return Action.CREATE;
+        if (targetDate.equals(today)) return Action.REPLACE_LIVE_EMERGENCY;
+        return Action.REPLACE_FUTURE;
+    }
+
+    private LocalDate parseDate(String date) {
+        if (date == null || date.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Tarih zorunludur.");
+        }
+        try {
+            LocalDate parsed = LocalDate.parse(date);
+            if (!parsed.toString().equals(date)) {
+                throw new DateTimeParseException(
+                        "Tarih YYYY-MM-DD biçiminde olmalıdır.", date, 0);
+            }
+            return parsed;
+        } catch (DateTimeParseException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Tarih YYYY-MM-DD biçiminde olmalıdır.");
+        }
+    }
+
+    private enum Action {
+        CREATE,
+        REPLACE_FUTURE,
+        REPLACE_LIVE_EMERGENCY
+    }
+
+    private record PublicationPlan(String date, String langCode,
+            Action action, LevelDocument standby, LevelDocument previous,
+            int nextRevision) {}
+
     private PublicationResult writeWithinTransaction(
-            AdminLevelPublicationPlanner.PublicationPlan plan,
-            boolean emergency,
+            PublicationPlan plan,
             String approvedBy,
             int puzzleId,
             String standbyId
     ) {
-        Query dayQuery = new Query(
-                Criteria.where("date").is(plan.date())
-                        .and("langCode").is(plan.langCode())
-        );
-
-        LevelDocument current = mongoTemplate.findOne(
-                dayQuery,
-                LevelDocument.class
-        );
-
-        AdminLevelPublicationPolicy.Action currentAction =
-                policy.decide(plan.date(), current != null, emergency);
+        LevelDocument current = findCurrent(plan.date(), plan.langCode());
+        Action currentAction = decide(plan.date(), current != null);
 
         if (currentAction != plan.action()
                 || !sameVersion(plan.previous(), current)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Seviye plan hazırlandıktan sonra değişmiş."
-            );
-        }
-
-        if (currentAction
-                == AdminLevelPublicationPolicy.Action.REPLACE_LIVE_EMERGENCY
-                && current.status() != LevelDocument.Status.APPROVED) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Yayında olmayan bölüm acil değiştirilemez."
             );
         }
 
@@ -184,12 +246,14 @@ public class AdminLevelPublicationService {
                                         : standbyId
                         )
                         .and("langCode").is(plan.langCode())
+                        .and("date").is(null)
+                        .and("status").is(LevelDocument.Status.APPROVED)
                         .and("approvedAt").ne(null)
         );
 
-        StandbyLevelDocument standby = mongoTemplate.findOne(
+        LevelDocument standby = mongoTemplate.findOne(
                 standbyQuery,
-                StandbyLevelDocument.class
+                LevelDocument.class
         );
 
         if (standby == null) {
@@ -202,7 +266,7 @@ public class AdminLevelPublicationService {
         Instant now = Instant.now();
 
         LevelDocument nextLevel = new LevelDocument(
-                current == null ? null : current.id(),
+                standby.id(),
                 plan.date(),
                 plan.langCode(),
                 puzzleId,
@@ -223,41 +287,59 @@ public class AdminLevelPublicationService {
                 LevelDocument.Status.APPROVED,
                 now,
                 now,
-                approvedBy
+                approvedBy,
+                standby.generation(),
+                standby.usedWords() == null
+                        ? AdminStandbyLevelService.usedWords(standby.words(), standby.solution())
+                        : standby.usedWords()
         );
 
         LevelContractValidator.validate(nextLevel.payload());
+        PublicationBoardValidator.validate(nextLevel.payload());
+        List<String> actualWords = AdminStandbyLevelService.usedWords(
+                nextLevel.words(), nextLevel.solution());
+        if (standby.usedWords() != null && !standby.usedWords().equals(actualWords)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Kaydedilmiş kelimeler tahta çözümüyle uyuşmuyor.");
+        }
+        Set<String> uniqueWords = Set.copyOf(actualWords);
+        if (uniqueWords.size() != actualWords.size()
+                || wordRepository.countApproved(plan.langCode(), uniqueWords)
+                        != uniqueWords.size()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Yayın için tahtadaki bütün kelimeler onaylı olmalı.");
+        }
 
-        long removed = mongoTemplate.remove(
+        if (current != null) {
+            long retired = mongoTemplate.updateFirst(
+                    new Query(Criteria.where("_id").is(current.id())
+                            .and("status").is(current.status())),
+                    new Update().set("status", LevelDocument.Status.RETIRED),
+                    LevelDocument.class).getModifiedCount();
+            if (retired != 1) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Önceki bölüm başka bir işlemde değişmiş.");
+            }
+        }
+
+        LevelDocument published = mongoTemplate.findAndModify(
                 standbyQuery,
-                StandbyLevelDocument.class
-        ).getDeletedCount();
-
-        if (removed != 1) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Yedek seviye başka bir işlemde kullanılmış."
-            );
+                new Update().set("date", plan.date())
+                        .set("puzzleId", puzzleId)
+                        .set("revision", plan.nextRevision())
+                        .set("createdAt", now)
+                        .set("approvedAt", now)
+                        .set("approvedBy", approvedBy)
+                        .set("usedWords", nextLevel.usedWords()),
+                FindAndModifyOptions.options().returnNew(true),
+                LevelDocument.class);
+        if (published == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Yedek seviye başka bir işlemde kullanılmış.");
         }
 
-        if (current == null) {
-            mongoTemplate.insert(nextLevel);
-        } else {
-            mongoTemplate.insert(new LevelHistoryDocument(
-                    null,
-                    current.date(),
-                    current.langCode(),
-                    current.revision(),
-                    current.payload(),
-                    now
-            ));
-
-            mongoTemplate.save(nextLevel);
-        }
-
-        if (currentAction
-                == AdminLevelPublicationPolicy.Action.REPLACE_LIVE_EMERGENCY) {
-            resetLiveDay(plan.date(), plan.langCode());
+        if (plan.action() == Action.REPLACE_LIVE_EMERGENCY) {
+            supersedeOldRuns(plan, current);
         }
 
         return new PublicationResult(
@@ -269,52 +351,29 @@ public class AdminLevelPublicationService {
         );
     }
 
-    private void resetLiveDay(String date, String langCode) {
-        Query attemptsForDay = new Query(Criteria.where("date").is(date)
-                .and("retryNumber").is(0));
+    private void supersedeOldRuns(PublicationPlan plan,
+            LevelDocument previous) {
+        Criteria version = Criteria.where("date").is(plan.date())
+                .and("langCode").is(plan.langCode())
+                .and("puzzleId").is(previous.puzzleId())
+                .and("revision").is(previous.revision());
+        Query countedResults = new Query(new Criteria().andOperator(
+                version,
+                Criteria.where("retryNumber").is(0),
+                Criteria.where("superseded").ne(true),
+                Criteria.where("result.verified").is(true)));
+        List<String> affectedUsers = mongoTemplate.findDistinct(
+                countedResults, "userId", RunDocument.class, String.class);
 
-        List<AttemptDocument> attempts = mongoTemplate.find(
-                attemptsForDay,
-                AttemptDocument.class
-        );
-
-        Set<String> affectedUsers = new HashSet<>();
-
-        for (AttemptDocument attempt : attempts) {
-            if (Boolean.TRUE.equals(attempt.verified())) {
-                affectedUsers.add(attempt.userId());
-            }
-        }
-
-        // Yayın değişimiyle aynı transaction içinde eski sürümün
-        // denemelerini ve sayaçlarını temizle.
-        mongoTemplate.remove(new Query(Criteria.where("date").is(date)),
-                "player-runs");
-        dailyStatsService.resetDay(date, langCode);
-
+        mongoTemplate.updateMulti(new Query(Criteria.where("date").is(plan.date())
+                        .and("langCode").is(plan.langCode())
+                        .and("puzzleId").is(previous.puzzleId())
+                        .and("revision").is(previous.revision())),
+                new Update().set("superseded", true), RunDocument.class);
+        dailyStatsService.resetDay(plan.date(), plan.langCode());
         for (String userId : affectedUsers) {
             userStatsService.rebuild(userId);
         }
-    }
-
-    private boolean isRetryable(RuntimeException exception) {
-        if (exception instanceof TransientDataAccessException) {
-            return true;
-        }
-
-        Throwable cause = exception;
-
-        while (cause != null) {
-            if (cause instanceof MongoException mongoException
-                    && (mongoException.hasErrorLabel("TransientTransactionError")
-                    || mongoException.hasErrorLabel("UnknownTransactionCommitResult"))) {
-                return true;
-            }
-
-            cause = cause.getCause();
-        }
-
-        return false;
     }
 
     private boolean sameVersion(

@@ -4,26 +4,14 @@ import java.time.Instant;
 import java.util.List;
 
 import org.springframework.data.annotation.Id;
-import org.springframework.data.convert.ValueConverter;
-import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.mapping.Document;
 
-import com.bundle.orbit.level.persistence.LevelFlatCodec;
-import com.bundle.orbit.level.preview.LevelPreview;
 
-@Document("level-list")
-@CompoundIndex(
-        name = "day_language_unique",
-        def = "{'date': 1, 'langCode': 1}",
-        unique = true
-)
+@Document("levels")
 public record LevelDocument(
         @Id String id,
 
         String date,
-        String wordTexts,
-        @ValueConverter(LevelFlatCodec.Rows.class) List<String> solutionRows,
-        @ValueConverter(LevelFlatCodec.Rows.class) List<String> startRows,
         String langCode,
         int puzzleId,
         int revision,
@@ -32,10 +20,10 @@ public record LevelDocument(
         String templateId,
         int cols,
         int rows,
-        @ValueConverter(LevelFlatCodec.Cells.class) List<LevelPayload.Cell> cells,
-        @ValueConverter(LevelFlatCodec.Words.class) List<LevelPayload.Word> words,
-        @ValueConverter(LevelFlatCodec.Letters.class) List<String> solution,
-        @ValueConverter(LevelFlatCodec.Letters.class) List<String> start,
+        List<LevelPayload.Cell> cells,
+        List<LevelPayload.Word> words,
+        List<String> solution,
+        List<String> start,
 
         int par,
         int budget,
@@ -47,30 +35,62 @@ public record LevelDocument(
         Status status,
         Instant createdAt,
         Instant approvedAt,
-        String approvedBy
+        String approvedBy,
+        Generation generation,
+        List<String> usedWords,
+        String wordTexts,
+        List<String> solutionRows,
+        List<String> startRows
 ) {
 
-    public LevelDocument(
-            String id, String date, String langCode, int puzzleId,
-            int revision, int schemaVersion, String templateId,
-            int cols, int rows, List<LevelPayload.Cell> cells,
-            List<LevelPayload.Word> words, List<String> solution,
-            List<String> start, int par, int budget, Difficulty difficulty,
-            String wordListVersion, Long seed, Status status,
-            Instant createdAt, Instant approvedAt, String approvedBy
-    ) {
-        this(id, date, LevelPreview.wordTexts(words, solution),
-                LevelPreview.boardRows(cols, rows, cells, solution),
-                LevelPreview.boardRows(cols, rows, cells, start),
-                langCode, puzzleId, revision, schemaVersion, templateId,
-                cols, rows, cells, words, solution, start, par, budget,
-                difficulty, wordListVersion, seed, status, createdAt,
-                approvedAt, approvedBy);
+    public LevelDocument {
+        if (wordTexts == null) wordTexts = renderWords(words, solution);
+        if (solutionRows == null) solutionRows = renderRows(cols, rows, cells, solution);
+        if (startRows == null) startRows = renderRows(cols, rows, cells, start);
+    }
+
+    public LevelDocument(String id, String date, String langCode, int puzzleId,
+            int revision, int schemaVersion, String templateId, int cols, int rows,
+            List<LevelPayload.Cell> cells, List<LevelPayload.Word> words,
+            List<String> solution, List<String> start, int par, int budget,
+            Difficulty difficulty, String wordListVersion, Long seed, Status status,
+            Instant createdAt, Instant approvedAt, String approvedBy,
+            Generation generation, List<String> usedWords) {
+        this(id, date, langCode, puzzleId, revision, schemaVersion, templateId,
+                cols, rows, cells, words, solution, start, par, budget, difficulty,
+                wordListVersion, seed, status, createdAt, approvedAt, approvedBy,
+                generation, usedWords, null, null, null);
+    }
+
+    public LevelDocument(String id, String date, String langCode, int puzzleId,
+            int revision, int schemaVersion, String templateId, int cols, int rows,
+            List<LevelPayload.Cell> cells, List<LevelPayload.Word> words,
+            List<String> solution, List<String> start, int par, int budget,
+            Difficulty difficulty, String wordListVersion, Long seed, Status status,
+            Instant createdAt, Instant approvedAt, String approvedBy,
+            Generation generation) {
+        this(id, date, langCode, puzzleId, revision, schemaVersion, templateId,
+                cols, rows, cells, words, solution, start, par, budget, difficulty,
+                wordListVersion, seed, status, createdAt, approvedAt, approvedBy,
+                generation, null);
+    }
+
+    public LevelDocument(String id, String date, String langCode, int puzzleId,
+            int revision, int schemaVersion, String templateId, int cols, int rows,
+            List<LevelPayload.Cell> cells, List<LevelPayload.Word> words,
+            List<String> solution, List<String> start, int par, int budget,
+            Difficulty difficulty, String wordListVersion, Long seed, Status status,
+            Instant createdAt, Instant approvedAt, String approvedBy) {
+        this(id, date, langCode, puzzleId, revision, schemaVersion, templateId,
+                cols, rows, cells, words, solution, start, par, budget, difficulty,
+                wordListVersion, seed, status, createdAt, approvedAt, approvedBy,
+                null, null);
     }
 
     public enum Status {
         DRAFT,
-        APPROVED
+        APPROVED,
+        RETIRED
     }
 
     public record Difficulty(
@@ -80,6 +100,51 @@ public record LevelDocument(
             int elsewhereAtStart,
             int repeatedLetters
     ) {
+    }
+
+    public record Generation(String method, String generatorVersion,
+            int recentWordsExcluded, Instant generatedAt, String targetDate) {
+        public Generation(String method, String generatorVersion,
+                int recentWordsExcluded, Instant generatedAt) {
+            this(method, generatorVersion, recentWordsExcluded, generatedAt, null);
+        }
+    }
+
+    private static List<String> renderRows(int cols, int rows,
+            List<LevelPayload.Cell> cells, List<String> letters) {
+        if (cols < 1 || rows < 1 || cols * rows > 1000 || cells == null
+                || letters == null || cells.size() != letters.size()) return null;
+        String[][] grid = new String[rows][cols];
+        for (int y = 0; y < rows; y++) {
+            java.util.Arrays.fill(grid[y], "·");
+        }
+        for (LevelPayload.Cell cell : cells) {
+            if (cell == null || cell.id() < 0 || cell.id() >= letters.size()
+                    || cell.x() < 0 || cell.x() >= cols || cell.y() < 0
+                    || cell.y() >= rows || letters.get(cell.id()) == null) return null;
+            grid[cell.y()][cell.x()] = letters.get(cell.id());
+        }
+        return java.util.Arrays.stream(grid)
+                .map(line -> String.join("", line))
+                .toList();
+    }
+
+    private static String renderWords(List<LevelPayload.Word> words,
+            List<String> solution) {
+        if (words == null || solution == null) return null;
+        List<String> texts = new java.util.ArrayList<>();
+        for (LevelPayload.Word word : words) {
+            if (word == null || word.dir() == null || word.cells() == null) return null;
+            StringBuilder letters = new StringBuilder();
+            for (Integer id : word.cells()) {
+                if (id == null || id < 0 || id >= solution.size()
+                        || solution.get(id) == null) return null;
+                letters.append(solution.get(id));
+            }
+            texts.add((word.dir() == LevelPayload.Direction.H ? "Yatay " : "Dikey ")
+                    + letters);
+        }
+        return String.join(" · ", texts);
     }
 
     public LevelPayload payload() {

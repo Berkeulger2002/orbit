@@ -5,6 +5,17 @@ export const apiBase =
         ?.replace(/\/$/, '') || '';
 
 export const isDemo = !apiBase;
+const localApiProxy = import.meta.env.DEV
+    && import.meta.env.VITE_ORBIT_ADMIN_PROXY === 'true';
+
+function isPastIstanbulDay(date: string): boolean {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const part = (name: string) => parts.find(item => item.type === name)!.value;
+  return date < `${part('year')}-${part('month')}-${part('day')}`;
+}
 
 export type Session = {
   userId: string;
@@ -57,7 +68,7 @@ async function request<T>(
   let response: Response;
 
   try {
-    response = await fetch(`${apiBase}${path}`, {
+    response = await fetch(`${localApiProxy ? '' : apiBase}${path}`, {
       method,
       headers: {
         ...(body === undefined
@@ -104,9 +115,11 @@ async function request<T>(
 export const getLevel = () =>
     request<Level>('/api/level/today?lang=tr');
 
-export const getLevelByDate = (date: string) =>
+export const getLevelByDate = (date: string, session: Session) =>
     request<Level>(
-        `/api/level?date=${encodeURIComponent(date)}&lang=tr`
+        `/api/archive/level?date=${encodeURIComponent(date)}` +
+        `&lang=tr&userId=${encodeURIComponent(session.userId)}`,
+        'GET', undefined, session.token
     );
 
 export const getArchive = (session: Session) =>
@@ -122,7 +135,7 @@ export const createGuest = () =>
 
 export const startGame = (level: Level, session: Session) =>
     request<void>(
-        '/api/start',
+        isPastIstanbulDay(level.date) ? '/api/archive/start' : '/api/start',
         'POST',
         {
           userId: session.userId,
@@ -140,10 +153,11 @@ export const submitResult = (
     swaps: number[][],
     outcome: Outcome,
     durationSec: number,
-    extraMoves: 0 | 3 = 0
+    extraMoves: 0 | 3 = 0,
+    adProof?: string
 ) =>
     request<ResultResponse>(
-        '/api/result',
+        isPastIstanbulDay(level.date) ? '/api/archive/result' : '/api/result',
         'POST',
         {
           userId: session.userId,
@@ -152,6 +166,7 @@ export const submitResult = (
           revision: level.revision,
           swaps,
           extraMoves,
+          adProof,
           outcome,
           durationSec,
           platform: 'web',
@@ -180,7 +195,8 @@ export const submitRetry = (
     swaps: number[][],
     outcome: Outcome,
     durationSec: number,
-    extraMoves: 0 | 3 = 0
+    extraMoves: 0 | 3 = 0,
+    adProof?: string
 ) =>
     request<ResultResponse>(
         '/api/retry/result',
@@ -193,6 +209,7 @@ export const submitRetry = (
           retryNumber,
           swaps,
           extraMoves,
+          adProof,
           outcome,
           durationSec,
         },

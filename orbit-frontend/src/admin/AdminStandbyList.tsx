@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { apiBase } from '../api.ts';
+import type { CalendarDay } from './AdminCalendar.tsx';
 
 const localAdminProxy =
     import.meta.env.DEV && import.meta.env.VITE_ORBIT_ADMIN_PROXY === 'true';
@@ -18,6 +19,7 @@ type StandbyLevel = {
     start: string[];
     par: number;
     budget: number;
+    difficulty?: { avgTier: number; elsewhereAtStart: number; repeatedLetters: number };
     wordListVersion: string | null;
     approvedAt: string | null;
 };
@@ -83,17 +85,26 @@ function Board({
     );
 }
 
-export default function AdminStandbyList({ token }: { token: string }) {
+export default function AdminStandbyList({ token, selectedDay, onPublished }: {
+    token: string; selectedDay: CalendarDay | null; onPublished: () => void;
+}) {
+    const selectedDate = selectedDay?.date ?? '';
     const [page, setPage] = useState<StandbyPage | null>(null);
     const [pageNumber, setPageNumber] = useState(0);
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [publishDate, setPublishDate] = useState('');
+    const [emergencyPublish, setEmergencyPublish] = useState(false);
     const [deletePending, setDeletePending] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [message, setMessage] = useState('');
 
     const selected = page?.items.find(item => item.id === selectedId);
+
+    useEffect(() => {
+        setPublishDate(selectedDate);
+        setEmergencyPublish(selectedDay?.state === 'LIVE');
+    }, [selectedDate, selectedDay?.state]);
 
     async function load(targetPage: number) {
         if (!localAdminProxy && !token.trim()) {
@@ -216,7 +227,7 @@ export default function AdminStandbyList({ token }: { token: string }) {
                         className="admin-report-button"
                         onClick={() => {
                             setSelectedId(item.id);
-                            setPublishDate('');
+                            setPublishDate(selectedDate);
                             setDeletePending(null);
                             setMessage('');
                         }}
@@ -271,23 +282,9 @@ export default function AdminStandbyList({ token }: { token: string }) {
                         word.cells.map(id => selected.solution[id]).join('')
                     ).join(' · ')}
                     </p>
-
-                    {!selected.approvedAt && (
-                        <button
-                            type="button"
-                            className="admin-action admin-action--secondary"
-                            disabled={busy}
-                            onClick={() => void (async () => {
-                                const saved = await changeSelected(
-                                    'POST',
-                                    `/standby/${encodeURIComponent(selected.id)}/approve`
-                                );
-                                if (saved) setMessage('Yedek bölüm onaylandı.');
-                            })()}
-                        >
-                            Yedeği onayla
-                        </button>
-                    )}
+                    {selected.difficulty && <p className="admin-hint">
+                        Zorluk: ortalama kelime seviyesi {selected.difficulty.avgTier.toFixed(2)} · başka yerde harf {selected.difficulty.elsewhereAtStart} · tekrar eden harf {selected.difficulty.repeatedLetters}
+                    </p>}
 
                     <label className="admin-token">
                         Yayın tarihi
@@ -298,17 +295,25 @@ export default function AdminStandbyList({ token }: { token: string }) {
                             onChange={event => setPublishDate(event.target.value)}
                         />
                     </label>
+                    {emergencyPublish && <p className="admin-hint">Bugünün yayımlanmış bölümü acil değiştirilecek.</p>}
+                    {emergencyPublish && (
+                        <p className="admin-hint">
+                            Eski oyun kayıtları korunur; eski sürüm sonuçları
+                            istatistikten çıkarılır. Yalnızca bugünün bölümü
+                            değiştirilebilir.
+                        </p>
+                    )}
                     <button
                         type="button"
                         className="admin-action"
-                        disabled={busy || !selected.approvedAt || !publishDate}
+                        disabled={busy || !publishDate}
                         onClick={() => void (async () => {
                             const response = await changeSelected(
-                                'POST', '/publish',
+                                'POST', '/publish-standby',
                                 {
                                     date: publishDate,
                                     langCode: 'tr',
-                                    emergency: false,
+                                    emergency: emergencyPublish,
                                     standbyId: selected.id,
                                 }
                             );
@@ -317,10 +322,12 @@ export default function AdminStandbyList({ token }: { token: string }) {
                             } | undefined;
                             if (published) {
                                 setPublishDate('');
+                                setEmergencyPublish(false);
                                 setMessage(
                                     `${published.date} tarihine kaydedildi · ` +
                                     `bölüm ${published.puzzleId} · sürüm ${published.revision}`
                                 );
+                                onPublished();
                             }
                         })()}
                     >
