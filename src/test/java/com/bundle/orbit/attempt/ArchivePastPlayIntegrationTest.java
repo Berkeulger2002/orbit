@@ -2,8 +2,6 @@ package com.bundle.orbit.attempt;
 
 import com.bundle.orbit.attempt.play.AttemptResultService;
 import com.bundle.orbit.attempt.play.AttemptStartService;
-import com.bundle.orbit.attempt.play.ResultRequest;
-import com.bundle.orbit.attempt.play.StartRequest;
 import com.bundle.orbit.config.GameDateWindow;
 import com.bundle.orbit.level.LevelDocument;
 import com.bundle.orbit.level.LevelPayload;

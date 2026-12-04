@@ -1,7 +1,6 @@
 package com.bundle.orbit.admin.reports;
 
 import java.util.List;
-import java.util.Map;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,7 +19,7 @@ public class AdminOverviewController {
     }
 
     @GetMapping("/days")
-    public ResponseEntity<List<Map<String, Object>>> days(
+    public ResponseEntity<List<AdminOverviewService.OverviewDayResponse>> days(
             @RequestParam(defaultValue = "tr") String lang
     ) {
         return ResponseEntity.ok()

@@ -21,7 +21,7 @@ public class AdminWordController {
     }
 
     @GetMapping
-    public ResponseEntity<WordPageResponse> list(
+    public ResponseEntity<AdminWordService.WordPageResponse> list(
             @RequestParam(defaultValue = "") String search,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Integer tier,
@@ -33,13 +33,13 @@ public class AdminWordController {
 
     @PostMapping("/{id}/status")
     public ResponseEntity<WordDocument> setStatus(@PathVariable String id,
-            @RequestBody AdminWordService.StatusRequest request) {
+                                                  @RequestBody AdminWordService.StatusRequest request) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(service.setStatus(id, request));
     }
 
     @GetMapping("/{id}/usage")
-    public ResponseEntity<WordUsageResponse> usage(@PathVariable String id) {
+    public ResponseEntity<AdminWordService.WordUsageResponse> usage(@PathVariable String id) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(service.usage(id));
     }

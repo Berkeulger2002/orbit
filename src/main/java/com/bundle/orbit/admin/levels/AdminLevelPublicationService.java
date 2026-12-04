@@ -1,12 +1,18 @@
 package com.bundle.orbit.admin.levels;
 
-import com.bundle.orbit.infrastructure.MongoRetry;
-import com.bundle.orbit.config.GameTime;
-import com.bundle.orbit.level.service.LevelContractValidator;
-import com.bundle.orbit.level.LevelDocument;
 import com.bundle.orbit.attempt.RunDocument;
+import com.bundle.orbit.config.GameTime;
+import com.bundle.orbit.infrastructure.MongoRetry;
+import com.bundle.orbit.level.LevelDocument;
+import com.bundle.orbit.level.LevelPayload;
 import com.bundle.orbit.stats.daily.DailyStatsService;
 import com.bundle.orbit.stats.user.UserStatsService;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.MongoTransactionManager;
@@ -20,25 +26,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.time.format.DateTimeParseException;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.List;
-import java.util.Set;
-
 @Service
 public class AdminLevelPublicationService {
-
-    private static final ZoneId ISTANBUL = GameTime.ZONE;
 
     private final MongoTemplate mongoTemplate;
     private final PuzzleIdSequenceService puzzleIdSequence;
     private final DailyStatsService dailyStatsService;
     private final UserStatsService userStatsService;
-    private final PublicationWordRepository wordRepository;
+    private final AdminStandbyLevelRepository standbyRepository;
+    private final AdminStandbyLevelService standbyService;
     private final TransactionTemplate transactionTemplate;
 
     public AdminLevelPublicationService(
@@ -46,14 +42,16 @@ public class AdminLevelPublicationService {
             PuzzleIdSequenceService puzzleIdSequence,
             DailyStatsService dailyStatsService,
             UserStatsService userStatsService,
-            PublicationWordRepository wordRepository,
+            AdminStandbyLevelRepository standbyRepository,
+            AdminStandbyLevelService standbyService,
             MongoTransactionManager transactionManager
     ) {
         this.mongoTemplate = mongoTemplate;
         this.puzzleIdSequence = puzzleIdSequence;
         this.dailyStatsService = dailyStatsService;
         this.userStatsService = userStatsService;
-        this.wordRepository = wordRepository;
+        this.standbyRepository = standbyRepository;
+        this.standbyService = standbyService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -66,6 +64,54 @@ public class AdminLevelPublicationService {
         return publish(date, langCode, emergency, approvedBy, null);
     }
 
+    public PublicationResult publishStandby(
+            String date,
+            boolean emergency,
+            String standbyId
+    ) {
+        AdminLevelValidationHelper.requireNonBlank(standbyId, "Aday kimliği zorunludur.");
+        AdminLevelValidationHelper.parseIsoDate(date);
+
+        LevelDocument standby = standbyRepository.findUndated(standbyId);
+        if (standby == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Aday bulunamadı.");
+        }
+        AdminLevelValidationHelper.requireMatchingTargetDate(standby.generation(), date);
+
+        if (standby.status() == LevelDocument.Status.DRAFT) {
+            standbyService.approve(standbyId);
+        }
+        return publish(
+                date,
+                standby.langCode(),
+                emergency,
+                AdminLevelValidationHelper.ADMIN_ACTOR,
+                standbyId
+        );
+    }
+
+    public PublicationResult publishCandidate(
+            String date,
+            boolean emergency,
+            CreateStandbyRequest candidate
+    ) {
+        if (candidate == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Yayın adayı zorunludur.");
+        }
+        AdminLevelValidationHelper.parseIsoDate(date);
+        AdminLevelValidationHelper.requireMatchingTargetDate(candidate.generation(), date);
+
+        LevelDocument draft = standbyService.create(candidate);
+        standbyService.approve(draft.id());
+        return publish(
+                date,
+                candidate.langCode(),
+                emergency,
+                AdminLevelValidationHelper.ADMIN_ACTOR,
+                draft.id()
+        );
+    }
+
     public PublicationResult publish(
             String date,
             String langCode,
@@ -73,21 +119,12 @@ public class AdminLevelPublicationService {
             String approvedBy,
             String standbyId
     ) {
-        if (approvedBy == null || approvedBy.isBlank()) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Onaylayan admin kimliği zorunludur."
-            );
-        }
-
+        AdminLevelValidationHelper.requireNonBlank(approvedBy, "Onaylayan admin kimliği zorunludur.");
         if (standbyId != null && standbyId.isBlank()) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "standbyId boş olamaz."
-            );
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "standbyId boş olamaz.");
         }
 
-        PublicationPlan plan = prepare(date, langCode, emergency);
+        PublicationPlan plan = prepare(date, langCode, emergency, standbyId);
 
         // Sayaç transaction dışında çalışır. Yayın başarısız olursa
         // numarada boşluk kalabilir; aynı numara tekrar verilmez.
@@ -95,23 +132,14 @@ public class AdminLevelPublicationService {
                 ? puzzleIdSequence.nextPuzzleId()
                 : plan.previous().puzzleId();
 
-        for (int attemptNumber = 0;
-             attemptNumber < MongoRetry.MAX_ATTEMPTS;
-             attemptNumber++) {
+        for (int attemptNumber = 0; attemptNumber < MongoRetry.MAX_ATTEMPTS; attemptNumber++) {
             try {
                 PublicationResult result = transactionTemplate.execute(
-                        status -> writeWithinTransaction(
-                                plan,
-                                approvedBy,
-                                puzzleId,
-                                standbyId
-                        )
+                        status -> writeWithinTransaction(plan, approvedBy, puzzleId)
                 );
 
                 if (result == null) {
-                    throw new IllegalStateException(
-                            "Seviye yayımlama işlemi sonuç döndürmedi."
-                    );
+                    throw new IllegalStateException("Seviye yayımlama işlemi sonuç döndürmedi.");
                 }
 
                 return result;
@@ -139,30 +167,41 @@ public class AdminLevelPublicationService {
         throw new IllegalStateException("Seviye yayımlama işlemi tamamlanamadı.");
     }
 
-    private PublicationPlan prepare(String date, String langCode,
-            boolean emergency) {
-        if (langCode == null || langCode.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Dil kodu zorunludur.");
-        }
+    private PublicationPlan prepare(
+            String date,
+            String langCode,
+            boolean emergency,
+            String standbyId
+    ) {
+        AdminLevelValidationHelper.requireNonBlank(langCode, "Dil kodu zorunludur.");
 
         LevelDocument previous = findCurrent(date, langCode);
         Action action = decide(date, previous != null);
+
         if (action == Action.REPLACE_LIVE_EMERGENCY && !emergency) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Bugünün bölümünü değiştirmek için emergency=true gerekli.");
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Bugünün bölümünü değiştirmek için emergency=true gerekli."
+            );
         }
         if (emergency && action != Action.REPLACE_LIVE_EMERGENCY) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Acil değiştirme yalnızca bugünün yayımlanmış bölümüne uygulanabilir.");
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Acil değiştirme yalnızca bugünün yayımlanmış bölümüne uygulanabilir."
+            );
         }
-        LevelDocument standby = findOldestApproved(langCode)
+
+        String targetStandbyId = standbyId != null
+                ? standbyId
+                : findOldestApproved(langCode)
+                .map(LevelDocument::id)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.CONFLICT,
-                        "Bu dil için onaylı yedek seviye bulunamadı."));
+                        "Bu dil için onaylı yedek seviye bulunamadı."
+                ));
+
         int nextRevision = previous == null ? 1 : previous.revision() + 1;
-        return new PublicationPlan(date, langCode, action, standby,
-                previous, nextRevision);
+        return new PublicationPlan(date, langCode, action, targetStandbyId, previous, nextRevision);
     }
 
     private LevelDocument findCurrent(String date, String langCode) {
@@ -176,63 +215,34 @@ public class AdminLevelPublicationService {
         Query query = new Query(Criteria.where("langCode").is(langCode)
                 .and("date").is(null)
                 .and("status").is(LevelDocument.Status.APPROVED)
-                .and("approvedAt").ne(null));
-        query.with(Sort.by(Sort.Direction.ASC, "createdAt"));
-        return Optional.ofNullable(mongoTemplate.findOne(
-                query, LevelDocument.class));
+                .and("approvedAt").ne(null))
+                .with(Sort.by(Sort.Direction.ASC, "createdAt"));
+        return Optional.ofNullable(mongoTemplate.findOne(query, LevelDocument.class));
     }
 
     private Action decide(String date, boolean levelAlreadyExists) {
-        LocalDate targetDate = parseDate(date);
-        LocalDate today = LocalDate.now(ISTANBUL);
+        LocalDate targetDate = AdminLevelValidationHelper.parseIsoDate(date);
+        LocalDate today = LocalDate.now(GameTime.ZONE);
         if (targetDate.isBefore(today)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Geçmiş bir günün seviyesi değiştirilemez.");
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Geçmiş bir günün seviyesi değiştirilemez."
+            );
         }
         if (!levelAlreadyExists) return Action.CREATE;
         if (targetDate.equals(today)) return Action.REPLACE_LIVE_EMERGENCY;
         return Action.REPLACE_FUTURE;
     }
 
-    private LocalDate parseDate(String date) {
-        if (date == null || date.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Tarih zorunludur.");
-        }
-        try {
-            LocalDate parsed = LocalDate.parse(date);
-            if (!parsed.toString().equals(date)) {
-                throw new DateTimeParseException(
-                        "Tarih YYYY-MM-DD biçiminde olmalıdır.", date, 0);
-            }
-            return parsed;
-        } catch (DateTimeParseException exception) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Tarih YYYY-MM-DD biçiminde olmalıdır.");
-        }
-    }
-
-    private enum Action {
-        CREATE,
-        REPLACE_FUTURE,
-        REPLACE_LIVE_EMERGENCY
-    }
-
-    private record PublicationPlan(String date, String langCode,
-            Action action, LevelDocument standby, LevelDocument previous,
-            int nextRevision) {}
-
     private PublicationResult writeWithinTransaction(
             PublicationPlan plan,
             String approvedBy,
-            int puzzleId,
-            String standbyId
+            int puzzleId
     ) {
         LevelDocument current = findCurrent(plan.date(), plan.langCode());
         Action currentAction = decide(plan.date(), current != null);
 
-        if (currentAction != plan.action()
-                || !sameVersion(plan.previous(), current)) {
+        if (currentAction != plan.action() || !sameVersion(plan.previous(), current)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Seviye plan hazırlandıktan sonra değişmiş."
@@ -240,22 +250,14 @@ public class AdminLevelPublicationService {
         }
 
         Query standbyQuery = new Query(
-                Criteria.where("_id").is(
-                                standbyId == null
-                                        ? plan.standby().id()
-                                        : standbyId
-                        )
+                Criteria.where("_id").is(plan.standbyId())
                         .and("langCode").is(plan.langCode())
                         .and("date").is(null)
                         .and("status").is(LevelDocument.Status.APPROVED)
                         .and("approvedAt").ne(null)
         );
 
-        LevelDocument standby = mongoTemplate.findOne(
-                standbyQuery,
-                LevelDocument.class
-        );
-
+        LevelDocument standby = mongoTemplate.findOne(standbyQuery, LevelDocument.class);
         if (standby == null) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -264,14 +266,12 @@ public class AdminLevelPublicationService {
         }
 
         Instant now = Instant.now();
-
-        LevelDocument nextLevel = new LevelDocument(
-                standby.id(),
+        LevelPayload candidatePayload = new LevelPayload(
+                standby.schemaVersion(),
+                puzzleId,
                 plan.date(),
                 plan.langCode(),
-                puzzleId,
                 plan.nextRevision(),
-                standby.schemaVersion(),
                 standby.templateId(),
                 standby.cols(),
                 standby.rows(),
@@ -280,34 +280,31 @@ public class AdminLevelPublicationService {
                 standby.solution(),
                 standby.start(),
                 standby.par(),
-                standby.budget(),
-                standby.difficulty(),
-                standby.wordListVersion(),
-                standby.seed(),
-                LevelDocument.Status.APPROVED,
-                now,
-                now,
-                approvedBy,
-                standby.generation(),
-                standby.usedWords() == null
-                        ? AdminStandbyLevelService.usedWords(standby.words(), standby.solution())
-                        : standby.usedWords()
+                standby.budget()
         );
 
-        LevelContractValidator.validate(nextLevel.payload());
-        PublicationBoardValidator.validate(nextLevel.payload());
+        AdminLevelValidationHelper.validateContract(candidatePayload);
+        PublicationBoardValidator.validate(candidatePayload);
+
         List<String> actualWords = AdminStandbyLevelService.usedWords(
-                nextLevel.words(), nextLevel.solution());
+                standby.words(),
+                standby.solution()
+        );
         if (standby.usedWords() != null && !standby.usedWords().equals(actualWords)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Kaydedilmiş kelimeler tahta çözümüyle uyuşmuyor.");
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Kaydedilmiş kelimeler tahta çözümüyle uyuşmuyor."
+            );
         }
+
         Set<String> uniqueWords = Set.copyOf(actualWords);
         if (uniqueWords.size() != actualWords.size()
-                || wordRepository.countApproved(plan.langCode(), uniqueWords)
-                        != uniqueWords.size()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Yayın için tahtadaki bütün kelimeler onaylı olmalı.");
+                || standbyRepository.countApprovedWords(plan.langCode(), uniqueWords)
+                != uniqueWords.size()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Yayın için tahtadaki bütün kelimeler onaylı olmalı."
+            );
         }
 
         if (current != null) {
@@ -315,10 +312,13 @@ public class AdminLevelPublicationService {
                     new Query(Criteria.where("_id").is(current.id())
                             .and("status").is(current.status())),
                     new Update().set("status", LevelDocument.Status.RETIRED),
-                    LevelDocument.class).getModifiedCount();
+                    LevelDocument.class
+            ).getModifiedCount();
             if (retired != 1) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "Önceki bölüm başka bir işlemde değişmiş.");
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Önceki bölüm başka bir işlemde değişmiş."
+                );
             }
         }
 
@@ -330,12 +330,15 @@ public class AdminLevelPublicationService {
                         .set("createdAt", now)
                         .set("approvedAt", now)
                         .set("approvedBy", approvedBy)
-                        .set("usedWords", nextLevel.usedWords()),
+                        .set("usedWords", actualWords),
                 FindAndModifyOptions.options().returnNew(true),
-                LevelDocument.class);
+                LevelDocument.class
+        );
         if (published == null) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Yedek seviye başka bir işlemde kullanılmış.");
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Yedek seviye başka bir işlemde kullanılmış."
+            );
         }
 
         if (plan.action() == Action.REPLACE_LIVE_EMERGENCY) {
@@ -351,43 +354,59 @@ public class AdminLevelPublicationService {
         );
     }
 
-    private void supersedeOldRuns(PublicationPlan plan,
-            LevelDocument previous) {
+    private void supersedeOldRuns(PublicationPlan plan, LevelDocument previous) {
         Criteria version = Criteria.where("date").is(plan.date())
                 .and("langCode").is(plan.langCode())
                 .and("puzzleId").is(previous.puzzleId())
                 .and("revision").is(previous.revision());
+
         Query countedResults = new Query(new Criteria().andOperator(
                 version,
                 Criteria.where("retryNumber").is(0),
                 Criteria.where("superseded").ne(true),
-                Criteria.where("result.verified").is(true)));
+                Criteria.where("result.verified").is(true)
+        ));
         List<String> affectedUsers = mongoTemplate.findDistinct(
-                countedResults, "userId", RunDocument.class, String.class);
+                countedResults,
+                "userId",
+                RunDocument.class,
+                String.class
+        );
 
-        mongoTemplate.updateMulti(new Query(Criteria.where("date").is(plan.date())
-                        .and("langCode").is(plan.langCode())
-                        .and("puzzleId").is(previous.puzzleId())
-                        .and("revision").is(previous.revision())),
-                new Update().set("superseded", true), RunDocument.class);
+        mongoTemplate.updateMulti(
+                new Query(version),
+                new Update().set("superseded", true),
+                RunDocument.class
+        );
         dailyStatsService.resetDay(plan.date(), plan.langCode());
         for (String userId : affectedUsers) {
             userStatsService.rebuild(userId);
         }
     }
 
-    private boolean sameVersion(
-            LevelDocument planned,
-            LevelDocument current
-    ) {
+    private boolean sameVersion(LevelDocument planned, LevelDocument current) {
         if (planned == null || current == null) {
             return planned == null && current == null;
         }
-
         return Objects.equals(planned.id(), current.id())
                 && planned.revision() == current.revision()
                 && planned.status() == current.status();
     }
+
+    private enum Action {
+        CREATE,
+        REPLACE_FUTURE,
+        REPLACE_LIVE_EMERGENCY
+    }
+
+    private record PublicationPlan(
+            String date,
+            String langCode,
+            Action action,
+            String standbyId,
+            LevelDocument previous,
+            int nextRevision
+    ) {}
 
     public record PublicationResult(
             String date,
@@ -395,6 +414,5 @@ public class AdminLevelPublicationService {
             int puzzleId,
             int revision,
             boolean replaced
-    ) {
-    }
+    ) {}
 }

@@ -33,9 +33,5 @@ public class AdminLevelWithdrawalController {
                 .body(result);
     }
 
-    public record WithdrawRequest(
-            String date,
-            String langCode
-    ) {
-    }
+    public record WithdrawRequest(String date, String langCode) {}
 }

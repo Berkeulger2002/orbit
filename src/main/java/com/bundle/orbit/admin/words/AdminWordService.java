@@ -2,6 +2,8 @@ package com.bundle.orbit.admin.words;
 
 import com.bundle.orbit.words.WordDocument;
 import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -9,8 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class AdminWordService {
-    private static final Set<String> STATUSES =
-            Set.of("ok", "pending", "blocked");
+    private static final Set<String> STATUSES = Set.of("ok", "pending", "blocked");
     private static final int MAX_SEARCH_LENGTH = 32;
     private final AdminWordRepository repository;
 
@@ -19,14 +20,16 @@ public class AdminWordService {
     }
 
     public WordPageResponse list(String search, String status,
-            Integer tier, int page, int size) {
+                                 Integer tier, int page, int size) {
         String term = search == null ? "" : search.trim();
         if (term.length() > MAX_SEARCH_LENGTH || page < 0
                 || size < 1 || size > 100
                 || (status != null && !STATUSES.contains(status))
                 || (tier != null && (tier < 1 || tier > 3))) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Kelime filtresi veya sayfa sınırı geçersiz.");
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Kelime filtresi veya sayfa sınırı geçersiz."
+            );
         }
         return repository.list(turkishUpper(term), status, tier, page, size);
     }
@@ -35,24 +38,25 @@ public class AdminWordService {
         if (id == null || id.isBlank() || request == null
                 || request.status() == null
                 || !STATUSES.contains(request.status())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Geçerli bir kelime ve durum gerekli.");
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Geçerli bir kelime ve durum gerekli."
+            );
         }
-        String reason = request.blockReason() == null
-                ? null : request.blockReason().trim();
+        String reason = request.blockReason() == null ? null : request.blockReason().trim();
         if ("blocked".equals(request.status())) {
             if (reason == null || reason.isEmpty() || reason.length() > 240) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "Engelleme nedeni 1–240 karakter olmalı.");
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Engelleme nedeni 1–240 karakter olmalı."
+                );
             }
         } else {
             reason = null;
         }
-        WordDocument updated = repository.setStatus(id, request.status(),
-                reason, Instant.now());
+        WordDocument updated = repository.setStatus(id, request.status(), reason, Instant.now());
         if (updated == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
-                    "Kelime bulunamadı.");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Kelime bulunamadı.");
         }
         return updated;
     }
@@ -60,16 +64,28 @@ public class AdminWordService {
     public WordUsageResponse usage(String id) {
         WordDocument word = repository.find(id);
         if (word == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
-                    "Kelime bulunamadı.");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Kelime bulunamadı.");
         }
         return repository.upcomingUsage(word.word());
     }
 
     private String turkishUpper(String value) {
-        return value.replace('i', 'İ').replace('ı', 'I')
-                .toUpperCase(java.util.Locale.ROOT);
+        return value.replace('i', 'İ').replace('ı', 'I').toUpperCase(Locale.ROOT);
     }
 
     public record StatusRequest(String status, String blockReason) {}
+
+    public record WordPageResponse(
+            List<WordDocument> items,
+            int page,
+            int size,
+            long total,
+            int totalPages
+    ) {}
+
+    public record WordUsageResponse(
+            String word,
+            List<String> upcomingDates,
+            int spareCount
+    ) {}
 }

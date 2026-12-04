@@ -1,10 +1,9 @@
 package com.bundle.orbit.attempt.play;
 
+import com.bundle.orbit.level.LevelPayload;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-
-import com.bundle.orbit.level.LevelPayload;
 
 public final class ResultVerifier {
 
@@ -13,26 +12,27 @@ public final class ResultVerifier {
 
     public static Verification verify(
             LevelPayload level,
-            ResultRequest request
+            String date,
+            int puzzleId,
+            int revision,
+            List<List<Integer>> swaps,
+            int extraMoves,
+            String outcome
     ) {
         if (level == null
-                || request == null
-                || request.swaps() == null
-                || request.outcome() == null
-                || request.puzzleId() != level.puzzleId()
-                || request.revision() != level.revision()
-                || !level.date().equals(request.date())) {
+                || swaps == null
+                || outcome == null
+                || puzzleId != level.puzzleId()
+                || revision != level.revision()
+                || !level.date().equals(date)) {
             return invalid();
         }
-
-        int extraMoves = request.extraMoves();
 
         if (extraMoves != 0 && extraMoves != 3) {
             return invalid();
         }
 
-        int swapCount = request.swaps().size();
-
+        int swapCount = swaps.size();
         if (swapCount > level.budget() + extraMoves) {
             return invalid();
         }
@@ -43,7 +43,7 @@ public final class ResultVerifier {
 
         List<String> letters = new ArrayList<>(level.start());
 
-        for (List<Integer> swap : request.swaps()) {
+        for (List<Integer> swap : swaps) {
             if (swap == null || swap.size() != 2) {
                 return invalid();
             }
@@ -61,11 +61,8 @@ public final class ResultVerifier {
                 return invalid();
             }
 
-            boolean firstLocked = letters.get(first)
-                    .equals(level.solution().get(first));
-
-            boolean secondLocked = letters.get(second)
-                    .equals(level.solution().get(second));
+            boolean firstLocked = letters.get(first).equals(level.solution().get(first));
+            boolean secondLocked = letters.get(second).equals(level.solution().get(second));
 
             if (firstLocked
                     || secondLocked
@@ -78,33 +75,17 @@ public final class ResultVerifier {
 
         boolean solved = letters.equals(level.solution());
 
-        return switch (request.outcome()) {
-            case SOLVED -> {
-                if (!solved || extraMoves != 0) {
-                    yield invalid();
-                }
-
-                yield new Verification(
-                        true,
-                        level.budget() - swapCount
-                );
-            }
-
-            case SOLVED_EXTRA -> {
-                if (!solved || extraMoves != 3) {
-                    yield invalid();
-                }
-
-                yield new Verification(true, 0);
-            }
-
-            case LOST -> {
-                if (solved || swapCount != level.budget() + extraMoves) {
-                    yield invalid();
-                }
-
-                yield new Verification(true, 0);
-            }
+        return switch (outcome) {
+            case "SOLVED" -> (!solved || extraMoves != 0)
+                    ? invalid()
+                    : new Verification(true, level.budget() - swapCount);
+            case "SOLVED_EXTRA" -> (!solved || extraMoves != 3)
+                    ? invalid()
+                    : new Verification(true, 0);
+            case "LOST" -> (solved || swapCount != level.budget() + extraMoves)
+                    ? invalid()
+                    : new Verification(true, 0);
+            default -> invalid();
         };
     }
 
@@ -112,9 +93,5 @@ public final class ResultVerifier {
         return new Verification(false, 0);
     }
 
-    public record Verification(
-            boolean verified,
-            int movesLeft
-    ) {
-    }
+    public record Verification(boolean verified, int movesLeft) {}
 }

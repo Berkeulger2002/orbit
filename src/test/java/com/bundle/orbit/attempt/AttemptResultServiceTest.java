@@ -2,7 +2,6 @@ package com.bundle.orbit.attempt;
 
 import com.bundle.orbit.attempt.persistence.RunRepository;
 import com.bundle.orbit.attempt.play.AttemptResultService;
-import com.bundle.orbit.attempt.play.ResultRequest;
 import com.bundle.orbit.level.LevelDocument;
 import com.bundle.orbit.level.LevelPayload;
 import com.bundle.orbit.level.persistence.LevelRepository;

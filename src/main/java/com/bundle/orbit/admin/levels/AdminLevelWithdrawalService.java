@@ -2,6 +2,7 @@ package com.bundle.orbit.admin.levels;
 
 import com.bundle.orbit.config.GameTime;
 import com.bundle.orbit.level.LevelDocument;
+import java.time.LocalDate;
 import org.springframework.data.mongodb.MongoTransactionManager;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -12,15 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.time.format.DateTimeParseException;
-
 @Service
 public class AdminLevelWithdrawalService {
-
-    private static final ZoneId GAME_ZONE =
-            GameTime.ZONE;
 
     private final MongoTemplate mongoTemplate;
     private final TransactionTemplate transactionTemplate;
@@ -30,26 +24,20 @@ public class AdminLevelWithdrawalService {
             MongoTransactionManager transactionManager
     ) {
         this.mongoTemplate = mongoTemplate;
-        this.transactionTemplate = new TransactionTemplate(
-                transactionManager
-        );
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     public WithdrawalResult withdraw(String date, String langCode) {
-        LocalDate targetDate = validate(date, langCode);
+        AdminLevelValidationHelper.requireNonBlank(langCode, "date ve langCode zorunludur.");
+        LocalDate targetDate = AdminLevelValidationHelper.parseIsoDate(date);
+        requireFutureDate(targetDate);
 
         WithdrawalResult result = transactionTemplate.execute(
-                status -> withdrawWithinTransaction(
-                        date,
-                        langCode,
-                        targetDate
-                )
+                status -> withdrawWithinTransaction(date, langCode, targetDate)
         );
 
         if (result == null) {
-            throw new IllegalStateException(
-                    "Bölüm geri çekme işlemi sonuç döndürmedi."
-            );
+            throw new IllegalStateException("Bölüm geri çekme işlemi sonuç döndürmedi.");
         }
 
         return result;
@@ -68,11 +56,7 @@ public class AdminLevelWithdrawalService {
                         .and("status").is(LevelDocument.Status.APPROVED)
         );
 
-        LevelDocument current = mongoTemplate.findOne(
-                dayQuery,
-                LevelDocument.class
-        );
-
+        LevelDocument current = mongoTemplate.findOne(dayQuery, LevelDocument.class);
         if (current == null) {
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND,
@@ -80,29 +64,15 @@ public class AdminLevelWithdrawalService {
             );
         }
 
-        if (current.status() != LevelDocument.Status.APPROVED) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Bu bölüm zaten yayından çekilmiş."
-            );
-        }
-
         Query activeVersion = new Query(
                 Criteria.where("_id").is(current.id())
-                        .and("date").is(date)
-                        .and("langCode").is(langCode)
                         .and("revision").is(current.revision())
-                        .and("status").is(
-                                LevelDocument.Status.APPROVED
-                        )
+                        .and("status").is(LevelDocument.Status.APPROVED)
         );
 
         long changed = mongoTemplate.updateFirst(
                 activeVersion,
-                new Update().set(
-                        "status",
-                        LevelDocument.Status.DRAFT
-                ),
+                new Update().set("status", LevelDocument.Status.DRAFT),
                 LevelDocument.class
         ).getModifiedCount();
 
@@ -113,8 +83,7 @@ public class AdminLevelWithdrawalService {
             );
         }
 
-        // İşlem sırasında İstanbul'da gün değiştiyse
-        // transaction geri alınır.
+        // İşlem sırasında İstanbul'da gün değiştiyse transaction geri alınır.
         requireFutureDate(targetDate);
 
         return new WithdrawalResult(
@@ -125,38 +94,8 @@ public class AdminLevelWithdrawalService {
         );
     }
 
-    private LocalDate validate(String date, String langCode) {
-        if (date == null || date.isBlank()
-                || langCode == null || langCode.isBlank()) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "date ve langCode zorunludur."
-            );
-        }
-
-        try {
-            LocalDate targetDate = LocalDate.parse(date);
-
-            if (!targetDate.toString().equals(date)) {
-                throw new DateTimeParseException(
-                        "Geçersiz tarih biçimi.",
-                        date,
-                        0
-                );
-            }
-
-            requireFutureDate(targetDate);
-            return targetDate;
-        } catch (DateTimeParseException exception) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "date YYYY-MM-DD biçiminde olmalıdır."
-            );
-        }
-    }
-
     private void requireFutureDate(LocalDate targetDate) {
-        if (!targetDate.isAfter(LocalDate.now(GAME_ZONE))) {
+        if (!targetDate.isAfter(LocalDate.now(GameTime.ZONE))) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Yalnızca gelecek günün bölümü geri çekilebilir."
@@ -169,6 +108,5 @@ public class AdminLevelWithdrawalService {
             String langCode,
             int puzzleId,
             int revision
-    ) {
-    }
+    ) {}
 }

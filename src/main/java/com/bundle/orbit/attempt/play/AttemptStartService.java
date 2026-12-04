@@ -1,32 +1,27 @@
 package com.bundle.orbit.attempt.play;
 
-import com.bundle.orbit.infrastructure.MongoRetry;
-import com.bundle.orbit.config.GameTime;
+import com.bundle.orbit.attempt.RunDocument;
+import com.bundle.orbit.attempt.persistence.RunRepository;
 import com.bundle.orbit.config.GameDateWindow;
-import com.bundle.orbit.level.service.LevelContractValidator;
+import com.bundle.orbit.config.GameTime;
+import com.bundle.orbit.infrastructure.MongoRetry;
 import com.bundle.orbit.level.LevelDocument;
 import com.bundle.orbit.level.LevelPayload;
 import com.bundle.orbit.level.persistence.LevelRepository;
+import com.bundle.orbit.level.service.LevelContractValidator;
 import com.bundle.orbit.stats.daily.DailyStatsService;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.List;
 import org.springframework.data.mongodb.MongoTransactionManager;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.time.format.DateTimeParseException;
-import java.util.List;
-
-import com.bundle.orbit.attempt.RunDocument;
-import com.bundle.orbit.attempt.persistence.RunRepository;
-
 @Service
 public class AttemptStartService {
-
-    private static final ZoneId GAME_ZONE = GameTime.ZONE;
 
     private final RunRepository attemptRepository;
     private final LevelRepository levelRepository;
@@ -54,31 +49,17 @@ public class AttemptStartService {
     }
 
     private void start(StartRequest request, boolean archive) {
-        validateRequest(request);
+        LocalDate requestedDate = validateRequest(request);
+        requirePlayableDate(requestedDate, archive);
 
-        LocalDate requestedDate = LocalDate.parse(request.date());
-        LocalDate today = LocalDate.now(GAME_ZONE);
-
-        if (requestedDate.isAfter(today)
-                || (!archive && !GameDateWindow.isDailyDate(
-                        requestedDate, today))) {
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "Bu tarih için oyun başlatılamaz."
-            );
-        }
-
-        for (int attemptNumber = 0;
-             attemptNumber < MongoRetry.MAX_ATTEMPTS;
-             attemptNumber++) {
+        for (int attemptNumber = 0; attemptNumber < MongoRetry.MAX_ATTEMPTS; attemptNumber++) {
             try {
                 transactionTemplate.executeWithoutResult(
-                        status -> insertStartAndCount(request, archive)
+                        status -> insertStartAndCount(request, requestedDate, archive)
                 );
                 return;
             } catch (RuntimeException exception) {
                 boolean retryable = MongoRetry.retryStartOrResult(exception);
-
                 if (!retryable || attemptNumber == MongoRetry.MAX_ATTEMPTS - 1) {
                     throw exception;
                 }
@@ -86,21 +67,11 @@ public class AttemptStartService {
         }
     }
 
-    private void insertStartAndCount(StartRequest request,
-            boolean archive) {
-        LocalDate day = LocalDate.parse(request.date());
-        LocalDate today = LocalDate.now(GAME_ZONE);
-        if (day.isAfter(today)
-                || (!archive && !GameDateWindow.isDailyDate(day, today))) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
-                    "Bu tarih için oyun başlatılamaz.");
-        }
+    private void insertStartAndCount(StartRequest request, LocalDate requestedDate, boolean archive) {
+        requirePlayableDate(requestedDate, archive);
+
         LevelDocument levelDocument = levelRepository
-                .findByDateAndLangCodeAndStatus(
-                        request.date(),
-                        "tr",
-                        LevelDocument.Status.APPROVED
-                )
+                .findByDateAndLangCodeAndStatus(request.date(), "tr", LevelDocument.Status.APPROVED)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Bu tarih için onaylı bölüm bulunamadı."
@@ -118,8 +89,12 @@ public class AttemptStartService {
 
         RunDocument existing = attemptRepository
                 .findByUserIdAndDateAndPuzzleIdAndRevisionAndRetryNumber(
-                        request.userId(), request.date(), level.puzzleId(),
-                        level.revision(), 0)
+                        request.userId(),
+                        request.date(),
+                        level.puzzleId(),
+                        level.revision(),
+                        0
+                )
                 .orElse(null);
 
         if (existing != null) {
@@ -148,7 +123,7 @@ public class AttemptStartService {
         dailyStatsService.recordStart(request.date(), "tr");
     }
 
-    private void validateRequest(StartRequest request) {
+    private LocalDate validateRequest(StartRequest request) {
         if (request == null
                 || isBlank(request.userId())
                 || isBlank(request.date())
@@ -162,7 +137,7 @@ public class AttemptStartService {
         }
 
         try {
-            LocalDate.parse(request.date());
+            return LocalDate.parse(request.date());
         } catch (DateTimeParseException exception) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -171,7 +146,26 @@ public class AttemptStartService {
         }
     }
 
+    private void requirePlayableDate(LocalDate requestedDate, boolean archive) {
+        LocalDate today = LocalDate.now(GameTime.ZONE);
+        if (requestedDate.isAfter(today)
+                || (!archive && !GameDateWindow.isDailyDate(requestedDate, today))) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Bu tarih için oyun başlatılamaz."
+            );
+        }
+    }
+
     private boolean isBlank(String value) {
         return value == null || value.isBlank();
     }
+
+    public record StartRequest(
+            String userId,
+            String date,
+            int puzzleId,
+            String platform,
+            String appVersion
+    ) {}
 }

@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.bundle.orbit.attempt.play.AttemptResultService;
-import com.bundle.orbit.attempt.play.ResultRequest;
 import com.bundle.orbit.level.LevelDocument;
 import com.bundle.orbit.level.LevelPayload;
 import com.bundle.orbit.stats.UserStatsDocument;

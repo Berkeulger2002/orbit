@@ -26,7 +26,6 @@ public class PuzzleIdSequenceService {
         initializeIfMissing();
 
         Query query = new Query(Criteria.where("_id").is(COUNTER_ID));
-
         Document updated = mongoTemplate.findAndModify(
                 query,
                 new Update().inc("value", 1L),
@@ -44,17 +43,14 @@ public class PuzzleIdSequenceService {
 
     private void initializeIfMissing() {
         Query query = new Query(Criteria.where("_id").is(COUNTER_ID));
-
         if (mongoTemplate.findOne(query, Document.class, COLLECTION) != null) {
             return;
         }
 
-        long highest = highestPuzzleId("levels", "puzzleId");
-
+        long highest = highestPuzzleId();
         try {
             mongoTemplate.insert(
-                    new Document("_id", COUNTER_ID)
-                            .append("value", highest),
+                    new Document("_id", COUNTER_ID).append("value", highest),
                     COLLECTION
             );
         } catch (DuplicateKeyException ignored) {
@@ -62,33 +58,17 @@ public class PuzzleIdSequenceService {
         }
     }
 
-    private long highestPuzzleId(String collection, String field) {
+    private long highestPuzzleId() {
         Query query = new Query()
-                .with(Sort.by(Sort.Direction.DESC, field))
+                .with(Sort.by(Sort.Direction.DESC, "puzzleId"))
                 .limit(1);
 
-        Document document = mongoTemplate.findOne(
-                query,
-                Document.class,
-                collection
-        );
-
+        Document document = mongoTemplate.findOne(query, Document.class, "levels");
         if (document == null) {
             return 0;
         }
 
-        Object value = document;
-
-        for (String part : field.split("\\.")) {
-            if (!(value instanceof Document nested)) {
-                return 0;
-            }
-
-            value = nested.get(part);
-        }
-
-        return value instanceof Number number
-                ? number.longValue()
-                : 0;
+        Object value = document.get("puzzleId");
+        return value instanceof Number number ? number.longValue() : 0;
     }
 }

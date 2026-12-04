@@ -2,7 +2,6 @@ package com.bundle.orbit.attempt;
 
 import java.time.Instant;
 import java.util.List;
-
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 import org.springframework.data.mongodb.core.mapping.Field;
@@ -32,14 +31,22 @@ public record RunDocument(
         Instant finishedAt,
         Boolean superseded
 ) {
-    public RunDocument(String id, String userId, String date,
-            int puzzleId, int revision, Status status, List<List<Integer>> swaps,
-            int extraMoves, int movesLeft, long durationSec, Boolean verified,
-            String platform, String appVersion, Instant startedAt, Instant finishedAt) {
-        this(id == null ? RunIds.key(userId, date, puzzleId, revision, 0) : id,
+    public RunDocument(
+            String id, String userId, String date, int puzzleId, int revision,
+            Status status, List<List<Integer>> swaps, int extraMoves, int movesLeft,
+            long durationSec, Boolean verified, String platform, String appVersion,
+            Instant startedAt, Instant finishedAt
+    ) {
+        this(
+                id == null ? key(userId, date, puzzleId, revision, 0) : id,
                 1, "tr", userId, date, 0, puzzleId, revision, status, swaps,
                 extraMoves, movesLeft, durationSec, verified,
-                platform, appVersion, startedAt, finishedAt, false);
+                platform, appVersion, startedAt, finishedAt, false
+        );
+    }
+
+    public static String key(String userId, String date, int puzzleId, int revision, int retryNumber) {
+        return userId + ":" + date + ":" + puzzleId + ":" + revision + ":" + retryNumber;
     }
 
     public enum Status {
