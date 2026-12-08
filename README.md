@@ -73,7 +73,7 @@ Yayınlama, yedekteki kelimeleri çözüm tahtasından yeniden çıkarır ve hep
 
 ## Ayrı üretici komutu
 
-Komut yerel `orbit-mongo-rs` içindeki `words` ve son 60 günün `levels` kayıtlarını **yalnızca okur**. Her gün için üç aday JSON üretir; elde hazırlanmış şablon, 4–5 kelime, 3–6 harf, 15–20 hücre, yaklaşık %25 hediye hücre, par 8–11 ve par+5 hak sınırlarını kontrol eder. Backend Python başlatmaz.
+Komut yerel `orbit-mongo-rs` içindeki `words` ve son 60 günün `levels` kayıtlarını **yalnızca okur**. Her gün için üç aday JSON üretir; 4–5 kelime, 3–6 harf, 15–20 hücre, yaklaşık %25 hediye hücre, par 8–11 ve par+5 hak sınırlarını kontrol eder. Yeni tahta şekilleri ile hazır şablonlar birlikte kullanılır. Backend Python başlatmaz.
 
 ```bash
 python3 generator/cli.py generate --from 2026-12-05 --days 2 --output generated
@@ -81,6 +81,8 @@ python3 generator/cli.py check generated/*.json
 ```
 
 `generate` için test amaçlı `--snapshot /tam/yol/snapshot.json` kullanılabilir. `push` yalnızca HTTPS staging alan adına istek gönderir; `ORBIT_ADMIN_TOKEN` ortam değişkenini kullanır ve adayları yedek olarak kaydeder. Örnek: `python3 generator/cli.py push generated/*.json --staging-url https://staging.example.com`. Üretim ortamına bu komutla gönderim yapılmaz. Panelin **Yeni bölüm oluştur** alanı JSON dosyasını önizler ve tek adımla yayımlar. Başlangıç kaynağında 617 kelime vardır; inceleme listesi 590 kelimeyi onaylar, 27 kelimeyi editör incelemesine bırakır.
+
+Panelde **Yeni üç aday üret** düğmesine her basış yeni bir aday serisi oluşturur. Üç adayın şekilleri birbirinden ve aynı sekmede önceki basışta üretilen şekillerden farklıdır; önceki şekiller sayfa yenilense de oturum boyunca hatırlanır. Komut satırında farklı bir seri için `--variation deneme-2`, önceki şekilleri dışlamak için `--exclude-shapes` ile üç adayın hücre koordinatlarını içeren JSON listesi verilebilir. Aynı tarih, kelime havuzu, varyasyon ve dışlama listesi aynı adayları yeniden üretir. Varyasyon verilmediğinde aynı tarih yine tekrarlanabilir bir seri üretir.
 
 ## Panel akışı
 

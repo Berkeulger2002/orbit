@@ -46,6 +46,34 @@ def board_words(level):
             for word in level["words"]]
 
 
+def shape_key(points):
+    """Treat a board and its rotations/reflections as the same silhouette."""
+    points = tuple(points)
+    variants = []
+    for swap in (False, True):
+        for x_sign in (-1, 1):
+            for y_sign in (-1, 1):
+                rotated = [(x_sign * (y if swap else x),
+                            y_sign * (x if swap else y)) for x, y in points]
+                left = min(x for x, _ in rotated)
+                top = min(y for _, y in rotated)
+                variants.append(tuple(sorted((x - left, y - top) for x, y in rotated)))
+    return min(variants)
+
+
+def parse_excluded_shapes(raw):
+    shapes = json.loads(raw)
+    if not isinstance(shapes, list) or len(shapes) > 3:
+        raise ValueError("Dışlanan şekiller en fazla üç tahta içermeli")
+    for shape in shapes:
+        if (not isinstance(shape, list) or not 15 <= len(shape) <= 20
+                or any(not isinstance(point, list) or len(point) != 2
+                       or any(type(value) is not int or not 0 <= value <= 7
+                              for value in point) for point in shape)):
+            raise ValueError("Dışlanan şekil koordinatları geçersiz")
+    return shapes
+
+
 def source_for_day(snapshot, day):
     lower = (day - timedelta(days=59)).isoformat()
     excluded = set()
@@ -104,8 +132,6 @@ def check_candidate(level):
         raise ValueError("Aday 4–5 adet, 3–6 harfli kelime içermeli")
     if not 15 <= cells <= 20:
         raise ValueError("Tahta 15–20 hücre içermeli")
-    if level["templateId"].startswith("freeform-"):
-        raise ValueError("Yayın adayı elde hazırlanmış şablon kullanmalı")
     par = engine.exact_par(level["start"], level["solution"])
     if level["par"] != par or not 8 <= par <= 11:
         raise ValueError("Par 8–11 aralığında ve gerçek en az takasa eşit olmalı")
@@ -119,25 +145,35 @@ def check_candidate(level):
     return words
 
 
-def generate_days(first_day, days, snapshot, output):
+def generate_days(first_day, days, snapshot, output, variation="", excluded_shapes=()):
     manifest = []
     pending = []
     for offset in range(days):
         day = first_day + timedelta(days=offset)
         lexicon, tiers, version, excluded_count = source_for_day(snapshot, day)
         seen_boards = set()
+        seen_shapes = {shape_key(shape) for shape in excluded_shapes}
         daily = []
+        # Beş kelimelik adaylar mevcut hücre sınırında az sayıda şekle sığıyor.
+        # Yeni serilerin bir kısmında üçüncü adayı dört kelimelik tut.
+        five_word_candidate = (not variation or hashlib.sha256(
+            f"{day}:{variation}".encode()).digest()[0] % 3 == 0)
         for candidate_number in range(1, 4):
+            word_count = 5 if candidate_number == 3 and five_word_candidate else 4
             for attempt in range(200):
+                seed_input = (f"{day}:{variation}:{candidate_number}:{attempt}"
+                              if variation else f"{day}:{candidate_number}:{attempt}")
                 seed = int.from_bytes(hashlib.sha256(
-                    f"{day}:{candidate_number}:{attempt}".encode()).digest()[:4], "big") % 1_000_001
+                    seed_input.encode()).digest()[:4], "big") % 1_000_001
                 metadata = {"wordListVersion": version, "seed": seed,
                             "method": "target", "generatorVersion": "mixed-v4",
                             "recentWordsExcluded": excluded_count,
                             "generatedAt": datetime.now(timezone.utc).isoformat()}
                 try:
-                    level = engine.generate(seed, method="target", family="handmade",
-                                            word_count=4 if candidate_number < 3 else 5,
+                    family = ("freeform" if candidate_number != 2 and attempt < 40
+                              else "handmade")
+                    level = engine.generate(seed, method="target", family=family,
+                                            word_count=word_count,
                                             min_length=3, max_length=6,
                                             min_par=8, max_par=11, extra_moves=5,
                                             lexicon=lexicon, tiers=tiers,
@@ -150,12 +186,16 @@ def generate_days(first_day, days, snapshot, output):
                 signature = (tuple(level["solution"]), tuple(level["start"]))
                 if signature in seen_boards:
                     continue
+                shape = shape_key((cell["x"], cell["y"]) for cell in level["cells"])
+                if shape in seen_shapes:
+                    continue
                 seen_boards.add(signature)
+                seen_shapes.add(shape)
                 filename = f"{day}-candidate-{candidate_number}.json"
                 daily.append((filename, level))
                 break
             else:
-                raise RuntimeError(f"{day}: üçüncü aday tamamlanamadı; onaylı kelime havuzunu genişlet")
+                raise RuntimeError(f"{day}: önceki seriden farklı üç şekil bulunamadı")
         pending.extend(daily)
     output.mkdir(parents=True, exist_ok=True)
     for filename, level in pending:
@@ -204,6 +244,10 @@ def main(argv=None):
     generate.add_argument("--snapshot", type=Path)
     generate.add_argument("--container", default="orbit-mongo-rs")
     generate.add_argument("--database", default="orbit")
+    generate.add_argument("--variation", default="",
+                          help="Aynı gün için farklı ama tekrar üretilebilir aday serisi")
+    generate.add_argument("--exclude-shapes", default="[]",
+                          help="Önceki serinin JSON hücre koordinatları")
     check = sub.add_parser("check")
     check.add_argument("files", type=Path, nargs="+")
     push = sub.add_parser("push")
@@ -217,7 +261,9 @@ def main(argv=None):
             snapshot = (json.loads(args.snapshot.read_text(encoding="utf-8"))
                         if args.snapshot else mongo_snapshot(args.container, args.database,
                                                              args.first_day, args.days))
-            for filename in generate_days(args.first_day, args.days, snapshot, args.output):
+            for filename in generate_days(args.first_day, args.days, snapshot,
+                                          args.output, args.variation,
+                                          parse_excluded_shapes(args.exclude_shapes)):
                 print(args.output / filename)
         elif args.command == "check":
             for path in args.files:
