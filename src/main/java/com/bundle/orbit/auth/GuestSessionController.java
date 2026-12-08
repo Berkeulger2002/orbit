@@ -1,13 +1,14 @@
 package com.bundle.orbit.auth;
 
-import org.springframework.http.CacheControl;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -20,7 +21,7 @@ public class GuestSessionController {
     public GuestSessionController(
             GuestSessionService guestSessionService,
             GuestAuthorizationService guestAuthorizationService,
-            @Value("${ORBIT_ALLOW_GUESTS:true}") boolean allowGuests
+            @Value("${ORBIT_ALLOW_GUESTS:false}") boolean allowGuests
     ) {
         this.guestSessionService = guestSessionService;
         this.guestAuthorizationService = guestAuthorizationService;
@@ -30,11 +31,12 @@ public class GuestSessionController {
     @PostMapping("/guest")
     public ResponseEntity<GuestSessionService.IssuedSession> createGuest() {
         if (!allowGuests) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    HttpStatus.FORBIDDEN, "Misafir oturumu bu ortamda kapalı.");
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Misafir oturumu bu ortamda kapalı."
+            );
         }
-        GuestSessionService.IssuedSession session =
-                guestSessionService.create();
+        GuestSessionService.IssuedSession session = guestSessionService.create();
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .cacheControl(CacheControl.noStore())
@@ -43,8 +45,7 @@ public class GuestSessionController {
 
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(
-            @RequestHeader(value = "Authorization", required = false)
-            String authorization
+            @RequestHeader(value = "Authorization", required = false) String authorization
     ) {
         guestAuthorizationService.requireUserId(authorization);
         guestSessionService.revoke(authorization.substring(7));

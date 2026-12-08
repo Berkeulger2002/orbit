@@ -11,15 +11,15 @@ public class UserStatsDocument {
     @Id
     private String id;
 
-    private long played;
-    private long solved;
-    private long currentStreak;
-    private long bestStreak;
+    private int played;
+    private int solved;
+    private int currentStreak;
+    private int bestStreak;
 
     private String lastSolvedDate;
     private String lastPlayedDate;
 
-    private Map<String, Long> distribution = Map.of();
+    private Map<String, Integer> distribution = Map.of();
 
     protected UserStatsDocument() {
         // Spring Data MongoDB belgeleri okurken kullanır.
@@ -37,19 +37,19 @@ public class UserStatsDocument {
         return id;
     }
 
-    public long played() {
+    public int played() {
         return played;
     }
 
-    public long solved() {
+    public int solved() {
         return solved;
     }
 
-    public long currentStreak() {
+    public int currentStreak() {
         return currentStreak;
     }
 
-    public long bestStreak() {
+    public int bestStreak() {
         return bestStreak;
     }
 
@@ -61,7 +61,7 @@ public class UserStatsDocument {
         return lastPlayedDate;
     }
 
-    public Map<String, Long> distribution() {
+    public Map<String, Integer> distribution() {
         return distribution;
     }
 }

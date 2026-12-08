@@ -29,7 +29,8 @@ public record RunDocument(
         String appVersion,
         Instant startedAt,
         Instant finishedAt,
-        Boolean superseded
+        Boolean superseded,
+        Boolean archive
 ) {
     public RunDocument(
             String id, String userId, String date, int puzzleId, int revision,
@@ -37,11 +38,21 @@ public record RunDocument(
             long durationSec, Boolean verified, String platform, String appVersion,
             Instant startedAt, Instant finishedAt
     ) {
+        this(id, userId, date, puzzleId, revision, status, swaps, extraMoves, movesLeft,
+                durationSec, verified, platform, appVersion, startedAt, finishedAt, false);
+    }
+
+    public RunDocument(
+            String id, String userId, String date, int puzzleId, int revision,
+            Status status, List<List<Integer>> swaps, int extraMoves, int movesLeft,
+            long durationSec, Boolean verified, String platform, String appVersion,
+            Instant startedAt, Instant finishedAt, boolean archive
+    ) {
         this(
                 id == null ? key(userId, date, puzzleId, revision, 0) : id,
                 1, "tr", userId, date, 0, puzzleId, revision, status, swaps,
                 extraMoves, movesLeft, durationSec, verified,
-                platform, appVersion, startedAt, finishedAt, false
+                platform, appVersion, startedAt, finishedAt, false, archive
         );
     }
 

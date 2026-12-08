@@ -116,11 +116,14 @@ public class AttemptStartService {
                 request.platform(),
                 request.appVersion(),
                 Instant.now(),
-                null
+                null,
+                archive
         );
 
         attemptRepository.insert(attempt);
-        dailyStatsService.recordStart(request.date(), "tr");
+        if (!archive) {
+            dailyStatsService.recordStart(request.date(), "tr");
+        }
     }
 
     private LocalDate validateRequest(StartRequest request) {
@@ -148,8 +151,11 @@ public class AttemptStartService {
 
     private void requirePlayableDate(LocalDate requestedDate, boolean archive) {
         LocalDate today = LocalDate.now(GameTime.ZONE);
-        if (requestedDate.isAfter(today)
-                || (!archive && !GameDateWindow.isDailyDate(requestedDate, today))) {
+        boolean allowed = archive
+                ? GameDateWindow.isArchiveDate(requestedDate, today)
+                : GameDateWindow.isDailyDate(requestedDate, today);
+
+        if (!allowed) {
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND,
                     "Bu tarih için oyun başlatılamaz."

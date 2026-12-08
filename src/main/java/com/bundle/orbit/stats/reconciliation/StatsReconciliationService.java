@@ -1,21 +1,19 @@
 package com.bundle.orbit.stats.reconciliation;
 
 import com.bundle.orbit.attempt.RunDocument;
-import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.data.mongodb.core.query.Criteria;
-import org.springframework.data.mongodb.core.query.Query;
-import org.springframework.data.mongodb.core.query.Update;
-import org.springframework.stereotype.Service;
-
+import com.bundle.orbit.stats.DailyStatsDocument;
+import com.bundle.orbit.stats.user.UserStatsService;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
-import com.bundle.orbit.stats.DailyStatsDocument;
-import com.bundle.orbit.stats.user.UserStatsService;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.stereotype.Service;
 
 @Service
 public class StatsReconciliationService {
@@ -32,7 +30,6 @@ public class StatsReconciliationService {
     }
 
     public void reconcileDay(String date) {
-        // Hatalı bir tarihle onarım yapılmasını önler.
         LocalDate.parse(date);
 
         List<RunDocument> attempts = mongoTemplate.find(
@@ -42,14 +39,13 @@ public class StatsReconciliationService {
                 RunDocument.class
         );
 
-        long started = attempts.size();
+        long started = 0;
         long finished = 0;
         long solved = 0;
         long solvedExtra = 0;
         long lost = 0;
 
         Map<String, Long> movesLeft = new LinkedHashMap<>();
-
         for (int moves = 5; moves >= 0; moves--) {
             movesLeft.put(String.valueOf(moves), 0L);
         }
@@ -57,21 +53,25 @@ public class StatsReconciliationService {
         Set<String> verifiedUsers = new HashSet<>();
 
         for (RunDocument attempt : attempts) {
+            boolean isArchive = Boolean.TRUE.equals(attempt.archive());
+            if (!isArchive) {
+                started++;
+            }
+
             if (!Boolean.TRUE.equals(attempt.verified())) {
                 continue;
             }
 
-            finished++;
             verifiedUsers.add(attempt.userId());
+            if (isArchive) {
+                continue;
+            }
 
+            finished++;
             switch (attempt.status()) {
                 case SOLVED -> {
                     solved++;
-                    movesLeft.merge(
-                            String.valueOf(attempt.movesLeft()),
-                            1L,
-                            Long::sum
-                    );
+                    movesLeft.merge(String.valueOf(attempt.movesLeft()), 1L, Long::sum);
                 }
                 case SOLVED_EXTRA -> solvedExtra++;
                 case LOST -> lost++;
@@ -90,10 +90,7 @@ public class StatsReconciliationService {
                 .set("movesLeft", movesLeft);
 
         mongoTemplate.upsert(
-                new Query(
-                        Criteria.where("date").is(date)
-                                .and("langCode").is("tr")
-                ),
+                new Query(Criteria.where("date").is(date).and("langCode").is("tr")),
                 update,
                 DailyStatsDocument.class
         );

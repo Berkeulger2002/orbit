@@ -1,6 +1,7 @@
 package com.bundle.orbit.stats;
 
 import com.bundle.orbit.attempt.RunDocument;
+import org.bson.Document;
 import com.bundle.orbit.stats.user.UserStatsService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterEach;
@@ -14,6 +15,7 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class UserStatsServiceTest {
@@ -51,7 +53,15 @@ class UserStatsServiceTest {
         assertEquals(2, saved.solved());
         assertEquals(2, saved.currentStreak());
         assertEquals(2, saved.bestStreak());
-        assertEquals(1L, saved.distribution().get("4"));
-        assertEquals(1L, saved.distribution().get("extra"));
+        assertEquals(1, saved.distribution().get("4"));
+        assertEquals(1, saved.distribution().get("extra"));
+
+        Document stored = mongo.getDb().getCollection("users")
+                .find(new Document("_id", user)).first();
+        assertInstanceOf(Integer.class, stored.get("played"));
+        assertInstanceOf(Integer.class, stored.get("solved"));
+        assertInstanceOf(Integer.class, stored.get("currentStreak"));
+        assertInstanceOf(Integer.class, stored.get("bestStreak"));
+        assertInstanceOf(Integer.class, stored.get("distribution", Document.class).get("4"));
     }
 }

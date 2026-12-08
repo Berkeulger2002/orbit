@@ -115,7 +115,6 @@ public class AttemptResultService {
 
         if (activeLevel.puzzleId() != request.puzzleId()
                 || activeLevel.revision() != request.revision()) {
-            // Eski bölümün çevrimdışı sonucunu kaydetme veya sayma.
             return new ResultResponse(false, false, 0);
         }
 
@@ -129,6 +128,13 @@ public class AttemptResultService {
 
         if (existing.isPresent() && existing.get().status() != RunDocument.Status.PLAYING) {
             return previousResult(existing.get());
+        }
+
+        if (archive && existing.isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Arşiv oyunu başlatılmadan sonuç gönderilemez."
+            );
         }
 
         LevelPayload level = activeLevel.payload();
@@ -152,7 +158,8 @@ public class AttemptResultService {
 
         if (existing.isPresent()) {
             if (finishPlayingAttempt(request, verification, finalStatus)) {
-                return acceptedResult(request, verification, finalStatus, false);
+                boolean isArchiveRun = archive || Boolean.TRUE.equals(existing.get().archive());
+                return acceptedResult(request, verification, finalStatus, false, isArchiveRun);
             }
 
             RunDocument latest = attemptRepository
@@ -167,7 +174,7 @@ public class AttemptResultService {
             return previousResult(latest);
         }
 
-        // Çevrimdışı sonuç, /api/start isteğinden önce gelebilir.
+        // Çevrimdışı sonuç yalnızca günlük pencere için /api/start isteğinden önce gelebilir.
         RunDocument completedAttempt = new RunDocument(
                 null,
                 request.userId(),
@@ -183,36 +190,41 @@ public class AttemptResultService {
                 request.platform(),
                 request.appVersion(),
                 Instant.now(),
-                Instant.now()
+                Instant.now(),
+                false
         );
 
         attemptRepository.insert(completedAttempt);
-        return acceptedResult(request, verification, finalStatus, true);
+        return acceptedResult(request, verification, finalStatus, true, false);
     }
 
     private ResultResponse acceptedResult(
             ResultRequest request,
             ResultVerifier.Verification verification,
             RunDocument.Status finalStatus,
-            boolean createdWithoutStart
+            boolean createdWithoutStart,
+            boolean archive
     ) {
-        if (createdWithoutStart) {
+        if (createdWithoutStart && !archive) {
             dailyStatsService.recordStart(request.date(), "tr");
         }
 
         if (verification.verified()) {
-            dailyStatsService.recordVerifiedResult(
-                    request.date(),
-                    "tr",
-                    finalStatus,
-                    verification.movesLeft()
-            );
+            if (!archive) {
+                dailyStatsService.recordVerifiedResult(
+                        request.date(),
+                        "tr",
+                        finalStatus,
+                        verification.movesLeft()
+                );
+            }
 
             userStatsService.recordVerifiedResult(
                     request.userId(),
                     request.date(),
                     finalStatus,
-                    verification.movesLeft()
+                    verification.movesLeft(),
+                    archive
             );
         }
 
@@ -294,10 +306,14 @@ public class AttemptResultService {
 
     private void requirePlayableDate(LocalDate day, boolean archive) {
         LocalDate today = LocalDate.now(GameTime.ZONE);
-        if (day.isAfter(today) || (!archive && !GameDateWindow.isDailyDate(day, today))) {
+        boolean allowed = archive
+                ? GameDateWindow.isArchiveDate(day, today)
+                : GameDateWindow.isDailyDate(day, today);
+
+        if (!allowed) {
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND,
-                    "Gelecek günün sonucu gönderilemez."
+                    "Bu tarih için sonuç gönderilemez."
             );
         }
     }

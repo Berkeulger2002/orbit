@@ -50,15 +50,15 @@ public class PlayerStatsViewService {
         }
         authorization.requireSameUser(bearer, userId);
         UserStatsDocument stats = userStatsService.getForUser(userId);
-        Map<String, Long> saved = stats.distribution();
+        Map<String, Integer> saved = stats.distribution();
         if (saved == null) saved = Map.of();
         Map<String, Long> distribution = new LinkedHashMap<>();
         for (int moves = 5; moves >= 0; moves--) {
             String key = String.valueOf(moves);
-            distribution.put(key, saved.getOrDefault(key, 0L));
+            distribution.put(key, saved.getOrDefault(key, 0).longValue());
         }
-        distribution.put("extra", saved.getOrDefault("extra", 0L));
-        distribution.put("lost", saved.getOrDefault("lost", 0L));
+        distribution.put("extra", saved.getOrDefault("extra", 0).longValue());
+        distribution.put("lost", saved.getOrDefault("lost", 0).longValue());
 
         long currentStreak = stats.currentStreak();
         String lastPlayedDate = stats.lastPlayedDate();

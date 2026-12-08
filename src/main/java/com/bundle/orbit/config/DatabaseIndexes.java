@@ -27,12 +27,9 @@ public class DatabaseIndexes {
                 new IndexOptions().name("spare_language_created_at")
                         .partialFilterExpression(new Document("date", null)));
 
-        // Arşiv tekrarları ve aynı güne ait yeni revizyonlar ayrı kayıt olmalıdır.
         mongo.getCollection("runs").createIndex(
-                new Document("userId", 1).append("date", 1)
-                        .append("puzzleId", 1).append("revision", 1)
-                        .append("retryNumber", 1),
-                new IndexOptions().name("run_game_retry_unique").unique(true));
+                new Document("userId", 1).append("date", 1).append("revision", 1),
+                new IndexOptions().name("run_user_date_revision_unique").unique(true));
         mongo.getCollection("daily-stats").createIndex(
                 new Document("date", 1).append("langCode", 1),
                 new IndexOptions().name("date_lang_unique").unique(true));
