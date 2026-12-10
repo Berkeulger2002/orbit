@@ -2,15 +2,17 @@ import json
 import subprocess
 import sys
 import tempfile
+from types import ModuleType
 import unittest
 from collections import deque
 from datetime import date, timedelta
 from itertools import permutations
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
-import orbit_level_demo as engine
-from generator.cli import (check_candidate, generate_days, push_staging,
-                           shape_key, source_for_day)
+from generator import cli as engine
+from generator.cli import (check_candidate, generate_days, mongo_snapshot,
+                           push_staging, shape_key, source_for_day)
 
 
 def brute_force_par(start, target):
@@ -62,6 +64,45 @@ class GeneratorCliTest(unittest.TestCase):
                     second_level = json.loads((second / filename).read_text(encoding="utf-8"))
                     self.assertEqual(first_level["solution"], second_level["solution"])
                     self.assertEqual(first_level["start"], second_level["start"])
+
+    def test_engine_rejects_legacy_word_counts_and_lengths(self):
+        for options in ({"word_count": 2}, {"word_count": 6},
+                        {"max_length": 7}, {"lengths": (3, 3, 4, 7)}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                engine.generate(42, lexicon={}, **options)
+
+        self.assertTrue(all(4 <= len(template[3]) <= 5
+                            and all(3 <= len(cells) <= 6 for _, cells in template[3])
+                            and 15 <= len({point for _, cells in template[3]
+                                           for point in cells}) <= 20
+                            for template in engine.ALL_TEMPLATES))
+
+    def test_mongo_snapshot_uses_connection_uri_and_reads_only(self):
+        pymongo = ModuleType("pymongo")
+        errors = ModuleType("pymongo.errors")
+        errors.PyMongoError = Exception
+        pymongo.MongoClient = MagicMock()
+        database = pymongo.MongoClient.return_value.__enter__.return_value.get_default_database.return_value
+        words = MagicMock()
+        levels = MagicMock()
+        database.__getitem__.side_effect = {"words": words, "levels": levels}.__getitem__
+        words.find.return_value = [{"word": "KALEM", "tier": 1}]
+        levels.find.return_value = [{"date": "2026-12-04", "solution": [], "words": []}]
+        uri = "mongodb://example.invalid/orbit"
+
+        with patch.dict(sys.modules, {"pymongo": pymongo, "pymongo.errors": errors}):
+            snapshot = mongo_snapshot(uri, date(2026, 12, 5), 1)
+
+        self.assertEqual(1, len(snapshot["words"]))
+        self.assertEqual(1, len(snapshot["levels"]))
+        pymongo.MongoClient.assert_called_once_with(uri, serverSelectionTimeoutMS=5000)
+        self.assertEqual({"$gte": 3, "$lte": 6},
+                         words.find.call_args.args[0]["length"])
+        self.assertEqual(["APPROVED", "RETIRED"],
+                         levels.find.call_args.args[0]["status"]["$in"])
+
+        with self.assertRaisesRegex(ValueError, "ORBIT_MONGODB_URI"):
+            mongo_snapshot("", date(2026, 12, 5), 1)
 
     def test_generate_and_check_commands(self):
         day = date(2026, 12, 5)

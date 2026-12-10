@@ -3,6 +3,7 @@ package com.bundle.orbit.words;
 import com.bundle.orbit.words.persistence.WordRepository;
 import java.time.Instant;
 import java.util.UUID;
+import org.bson.types.ObjectId;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,6 +14,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class WordRepositoryTest {
@@ -35,20 +37,20 @@ class WordRepositoryTest {
     }
 
     @Test
-    void persistsWordAndEditorFields() {
-        WordDocument word = new WordDocument("tr:İPEK", "İPEK", "tr",
+    void readsWordAndEditorFields() {
+        WordDocument word = new WordDocument(null, "İPEK", "tr",
                 4, 123, 1, "noun", "blocked", "editor decision",
                 "fixture", Instant.now());
-        words.save(word);
+        WordDocument inserted = mongo.insert(word);
 
-        WordDocument saved = words.findByLangCodeAndWord("tr", "İPEK")
-                .orElseThrow();
-        assertEquals("tr:İPEK", saved.id());
+        WordDocument saved = words.find(inserted.id());
+        assertEquals(inserted.id(), saved.id());
+        assertTrue(ObjectId.isValid(saved.id()));
+        assertTrue(mongo.getCollection("words").find().first().get("_id") instanceof ObjectId);
         assertEquals(4, saved.length());
         assertEquals(123, saved.rank());
         assertEquals("blocked", saved.status());
         assertEquals("editor decision", saved.blockReason());
-        assertNull(words.findByLangCodeAndWord("tr", "KALEM")
-                .orElse(null));
+        assertNull(words.find(new ObjectId().toHexString()));
     }
 }

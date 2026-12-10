@@ -10,7 +10,7 @@ export default function GameScreen({ game }: {
     loading, error, boot, requestedDate, level, progress,
     todayDate, letters, selected, chooseCell, wordWave,
     returnToday, movesLeft, notice, syncError, syncing,
-    retryPuzzle, syncResult, openStats, resetDemo,
+    syncResult, openStats, resetDemo,
   } = game;
   return (
         <main className="game-layout">
@@ -226,20 +226,6 @@ export default function GameScreen({ game }: {
                         )}
 
                         <div className="result-actions">
-                          {!isDemo &&
-                              progress.outcome &&
-                              progress.synced && (
-                                  <button
-                                      className="primary-button"
-                                      disabled={syncing}
-                                      onClick={() =>
-                                          void retryPuzzle()
-                                      }
-                                  >
-                                    Yeniden oyna
-                                  </button>
-                              )}
-
                           {isDemo ? (
                               <button
                                   className="primary-button"

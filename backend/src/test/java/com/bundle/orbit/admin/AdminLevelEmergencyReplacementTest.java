@@ -1,7 +1,7 @@
 package com.bundle.orbit.admin;
 
 import com.bundle.orbit.admin.levels.AdminLevelPublicationService;
-import com.bundle.orbit.attempt.RunDocument;
+import com.bundle.orbit.run.persistence.RunDocument;
 import com.bundle.orbit.attempt.play.AttemptResultService;
 import com.bundle.orbit.attempt.play.AttemptStartService;
 import com.bundle.orbit.config.GameTime;
@@ -63,7 +63,7 @@ class AdminLevelEmergencyReplacementTest {
         for (LevelPayload.Word entry : firstStandby.words()) {
             String word = entry.cells().stream().map(firstStandby.solution()::get)
                     .reduce("", String::concat);
-            mongo.insert(new WordDocument("tr:" + word, word, "tr", word.length(),
+            mongo.insert(new WordDocument(null, word, "tr", word.length(),
                     null, 1, null, "ok", null, "fixture", Instant.now()));
         }
         mongo.insert(firstStandby);

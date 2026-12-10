@@ -11,7 +11,7 @@ import {
 import { demoLevel } from '../demo/demoLevel.ts';
 
 const stateCases = JSON.parse(readFileSync(
-  new URL('../../../test-fixtures/state-cases.json', import.meta.url),
+  new URL('../../../backend/test-fixtures/state-cases.json', import.meta.url),
   'utf8',
 ));
 

@@ -1,6 +1,6 @@
 package com.bundle.orbit.admin.levels;
 
-import com.bundle.orbit.attempt.RunDocument;
+import com.bundle.orbit.run.persistence.RunDocument;
 import com.bundle.orbit.config.GameTime;
 import com.bundle.orbit.infrastructure.MongoRetry;
 import com.bundle.orbit.level.LevelDocument;
@@ -362,7 +362,6 @@ public class AdminLevelPublicationService {
 
         Query countedResults = new Query(new Criteria().andOperator(
                 version,
-                Criteria.where("retryNumber").is(0),
                 Criteria.where("superseded").ne(true),
                 Criteria.where("result.verified").is(true)
         ));

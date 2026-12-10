@@ -91,7 +91,7 @@ export default function Archive({ session, sessionError, onClose, onChoose, onTo
       </header>
       <div className="archive-content">
         <h2 id="archive-title">Geçmiş oyunlar</h2>
-        <p>Önceki günlerin bölümlerini dilediğin zaman açıp çözebilirsin.</p>
+        <p>Önceki günlerin tamamlanmamış bölümlerini açıp çözebilirsin.</p>
         {sessionError ? <p role="alert" className="archive-error">{sessionError}</p>
           : !session ? <p role="status">Oyuncu oturumu açılıyor…</p> : loading ? <p role="status">Arşiv yükleniyor…</p>
           : error ? <p role="alert" className="archive-error">{error}</p> : <>
@@ -110,7 +110,9 @@ export default function Archive({ session, sessionError, onClose, onChoose, onTo
               </div>
               {visible.length ? <div className="archive-days">{visible.map(date => {
                 const item = dayMap.get(date);
-                return <button type="button" key={date} disabled={!item}
+                const completed = item?.status === 'SOLVED' || item?.status === 'SOLVED_EXTRA'
+                  || item?.status === 'LOST';
+                return <button type="button" key={date} disabled={!item || completed}
                   className={`archive-day ${date === today ? 'archive-day--today' : ''}`}
                   onClick={() => { if (item) onChoose(item); }}>
                   <span>{new Intl.DateTimeFormat('tr-TR', { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`))}</span>

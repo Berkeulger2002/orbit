@@ -181,7 +181,7 @@ class AdminLevelPublicationServiceTest {
 
     private void approveFixtureWords(LevelDocument level) {
         for (String word : usedWords(level)) {
-            mongoTemplate.insert(new WordDocument("tr:" + word, word, "tr",
+            mongoTemplate.insert(new WordDocument(null, word, "tr",
                     word.length(), null, 1, null, "ok", null, "fixture",
                     Instant.now()));
         }

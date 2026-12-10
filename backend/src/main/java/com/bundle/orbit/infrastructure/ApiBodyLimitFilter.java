@@ -11,12 +11,17 @@ import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -35,6 +40,15 @@ public class ApiBodyLimitFilter extends OncePerRequestFilter {
     private final ConcurrentHashMap<String, ArrayDeque<Long>> requests =
             new ConcurrentHashMap<>();
     private final AtomicLong lastCleanup = new AtomicLong(System.nanoTime());
+    private final List<TrustedProxy> trustedProxies;
+
+    public ApiBodyLimitFilter(@Value("${ORBIT_TRUSTED_PROXY_CIDRS:}") String trustedProxyCidrs) {
+        trustedProxies = new ArrayList<>();
+        if (trustedProxyCidrs == null || trustedProxyCidrs.isBlank()) return;
+        for (String entry : trustedProxyCidrs.split(",")) {
+            trustedProxies.add(TrustedProxy.parse(entry.trim()));
+        }
+    }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -83,19 +97,64 @@ public class ApiBodyLimitFilter extends OncePerRequestFilter {
     }
 
     private String resolveClientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            String first = forwarded.split(",")[0].trim();
-            if (!first.isEmpty()) {
-                return first;
+        String remote = request.getRemoteAddr();
+        String source = (remote == null || remote.isBlank()) ? "unknown" : remote;
+        if (trustedProxies.stream().noneMatch(proxy -> proxy.matches(source))) {
+            return source;
+        }
+
+        String last = null;
+        var headers = request.getHeaders("X-Forwarded-For");
+        while (headers.hasMoreElements()) {
+            for (String entry : headers.nextElement().split(",")) {
+                last = entry.trim();
             }
         }
-        String realIp = request.getHeader("X-Real-IP");
-        if (realIp != null && !realIp.isBlank()) {
-            return realIp.trim();
+        return literalAddress(last) == null ? source : last;
+    }
+
+    private static byte[] literalAddress(String address) {
+        if (address == null || (address.contains(":")
+                ? !address.matches("[0-9a-fA-F:.]+")
+                : !address.matches("[0-9.]+") || !address.contains("."))) return null;
+        try {
+            return InetAddress.getByName(address).getAddress();
+        } catch (UnknownHostException exception) {
+            return null;
         }
-        String remote = request.getRemoteAddr();
-        return (remote == null || remote.isBlank()) ? "unknown" : remote;
+    }
+
+    private record TrustedProxy(byte[] network, int prefixBits) {
+        static TrustedProxy parse(String cidr) {
+            String[] parts = cidr.split("/", -1);
+            byte[] network = literalAddress(parts[0]);
+            if (parts.length > 2 || network == null) {
+                throw new IllegalArgumentException("Geçersiz ORBIT_TRUSTED_PROXY_CIDRS: " + cidr);
+            }
+            int prefix;
+            try {
+                prefix = parts.length == 1 ? network.length * 8 : Integer.parseInt(parts[1]);
+            } catch (NumberFormatException exception) {
+                throw new IllegalArgumentException("Geçersiz ORBIT_TRUSTED_PROXY_CIDRS: " + cidr, exception);
+            }
+            if (prefix < 0 || prefix > network.length * 8) {
+                throw new IllegalArgumentException("Geçersiz ORBIT_TRUSTED_PROXY_CIDRS: " + cidr);
+            }
+            return new TrustedProxy(network, prefix);
+        }
+
+        boolean matches(String address) {
+            byte[] candidate = literalAddress(address);
+            if (candidate == null || candidate.length != network.length) return false;
+            int wholeBytes = prefixBits / 8;
+            int remainingBits = prefixBits % 8;
+            for (int index = 0; index < wholeBytes; index++) {
+                if (candidate[index] != network[index]) return false;
+            }
+            if (remainingBits == 0) return true;
+            int mask = 0xff << (8 - remainingBits);
+            return ((candidate[wholeBytes] ^ network[wholeBytes]) & mask) == 0;
+        }
     }
 
     private boolean allow(String key, int limit, Duration window) {

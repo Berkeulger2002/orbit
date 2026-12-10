@@ -1,4 +1,4 @@
-package com.bundle.orbit.attempt;
+package com.bundle.orbit.run;
 
 import java.util.List;
 import org.bson.Document;
@@ -10,7 +10,7 @@ import org.springframework.data.mongodb.core.mapping.MongoMappingContext;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.bundle.orbit.attempt.RunDocument;
+import com.bundle.orbit.run.persistence.RunDocument;
 
 class RunDocumentMappingTest {
     @Test
@@ -31,8 +31,8 @@ class RunDocumentMappingTest {
         Document stored = new Document();
         converter.write(attempt, stored);
 
-        assertEquals("guest-1:2026-11-29:9:1:0", stored.getString("_id"));
-        assertEquals(0, stored.getInteger("retryNumber"));
+        assertEquals("guest-1:2026-11-29:1", stored.getString("_id"));
+        assertFalse(stored.containsKey("retryNumber"));
         assertFalse(stored.containsKey("status"));
         assertEquals("SOLVED", stored.get("result", Document.class).getString("status"));
         assertEquals(3, stored.get("result", Document.class).getInteger("movesLeft"));
@@ -42,6 +42,5 @@ class RunDocumentMappingTest {
         assertEquals(3, restored.movesLeft());
         assertEquals(List.of(List.of(0, 1)), restored.swaps());
         assertEquals("guest-1", restored.userId());
-        assertEquals(0, restored.retryNumber());
     }
 }

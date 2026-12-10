@@ -1,6 +1,6 @@
 package com.bundle.orbit.stats.reconciliation;
 
-import com.bundle.orbit.attempt.RunDocument;
+import com.bundle.orbit.run.persistence.RunDocument;
 import com.bundle.orbit.stats.DailyStatsDocument;
 import com.bundle.orbit.stats.user.UserStatsService;
 import java.time.LocalDate;
@@ -34,8 +34,7 @@ public class StatsReconciliationService {
 
         List<RunDocument> attempts = mongoTemplate.find(
                 new Query(Criteria.where("date").is(date)
-                        .and("superseded").ne(true)
-                        .and("retryNumber").is(0)),
+                        .and("superseded").ne(true)),
                 RunDocument.class
         );
 

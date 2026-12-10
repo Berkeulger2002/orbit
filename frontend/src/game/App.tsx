@@ -12,7 +12,7 @@ export default function App() {
     level, progress, selected,
     showHelp, setShowHelp, showStats, setShowStats, showArchive,
     archiveSession, archiveError,
-    closeArchive, summary, retryStats,
+    closeArchive, summary,
     acceptExtraMoves, declineExtraMoves, adBusy, openStats,
     openArchive, chooseArchive, returnToday, closeHelp,
     setSelected,
@@ -58,7 +58,7 @@ export default function App() {
         )}
 
         {showStats && (
-            <StatsScreen summary={summary} retryStats={retryStats} onClose={() => setShowStats(false)} />
+            <StatsScreen summary={summary} onClose={() => setShowStats(false)} />
         )}
       </div>
   );

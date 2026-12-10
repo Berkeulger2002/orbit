@@ -1,6 +1,6 @@
 package com.bundle.orbit.stats.user;
 
-import com.bundle.orbit.attempt.RunDocument;
+import com.bundle.orbit.run.persistence.RunDocument;
 import com.bundle.orbit.config.GameTime;
 import com.bundle.orbit.stats.UserStatsDocument;
 import java.time.LocalDate;
@@ -45,11 +45,11 @@ public class UserStatsService {
         boolean solved = status == RunDocument.Status.SOLVED
                 || status == RunDocument.Status.SOLVED_EXTRA;
 
-        Map<String, Long> distribution = emptyDistribution();
+        Map<String, Integer> distribution = emptyDistribution();
         if (previous.distribution() != null) {
             previous.distribution().forEach((k, v) -> {
                 if (v != null) {
-                    distribution.put(k, v.longValue());
+                    distribution.put(k, v);
                 }
             });
         }
@@ -59,20 +59,20 @@ public class UserStatsService {
             case LOST -> "lost";
             case PLAYING -> throw new IllegalStateException();
         };
-        distribution.merge(bucket, 1L, Long::sum);
+        distribution.merge(bucket, 1, Math::addExact);
 
         Update update = new Update()
-                .set("played", previous.played() + 1)
-                .set("solved", previous.solved() + (solved ? 1 : 0))
+                .set("played", Math.addExact(previous.played(), 1))
+                .set("solved", Math.addExact(previous.solved(), solved ? 1 : 0))
                 .set("distribution", distribution);
 
         if (!archive) {
-            long streak = solved
+            int streak = solved
                     ? (continuesStreak(
                     lastPlayed == null ? null : LocalDate.parse(lastPlayed),
                     LocalDate.parse(date),
                     previous.currentStreak())
-                    ? previous.currentStreak() + 1 : 1)
+                    ? Math.addExact(previous.currentStreak(), 1) : 1)
                     : 0;
             update.set("currentStreak", streak)
                     .set("bestStreak", Math.max(previous.bestStreak(), streak))
@@ -92,18 +92,17 @@ public class UserStatsService {
     public void rebuild(String userId) {
         Query attemptsQuery = new Query(
                 Criteria.where("userId").is(userId)
-                        .and("retryNumber").is(0)
                         .and("superseded").ne(true)
                         .and("result.verified").is(true)
         ).with(Sort.by(Sort.Direction.ASC, "date"));
 
         List<RunDocument> attempts = mongoTemplate.find(attemptsQuery, RunDocument.class);
-        Map<String, Long> distribution = emptyDistribution();
+        Map<String, Integer> distribution = emptyDistribution();
 
-        long played = 0;
-        long solved = 0;
-        long currentStreak = 0;
-        long bestStreak = 0;
+        int played = 0;
+        int solved = 0;
+        int currentStreak = 0;
+        int bestStreak = 0;
 
         LocalDate previousPlayedDay = null;
         String lastSolvedDate = null;
@@ -112,31 +111,31 @@ public class UserStatsService {
         for (RunDocument attempt : attempts) {
             boolean isArchive = Boolean.TRUE.equals(attempt.archive());
             LocalDate day = LocalDate.parse(attempt.date());
-            played++;
+            played = Math.addExact(played, 1);
 
             switch (attempt.status()) {
                 case SOLVED -> {
-                    solved++;
-                    distribution.merge(String.valueOf(attempt.movesLeft()), 1L, Long::sum);
+                    solved = Math.addExact(solved, 1);
+                    distribution.merge(String.valueOf(attempt.movesLeft()), 1, Math::addExact);
                     if (!isArchive) {
                         currentStreak = continuesStreak(previousPlayedDay, day, currentStreak)
-                                ? currentStreak + 1 : 1;
+                                ? Math.addExact(currentStreak, 1) : 1;
                         bestStreak = Math.max(bestStreak, currentStreak);
                         lastSolvedDate = attempt.date();
                     }
                 }
                 case SOLVED_EXTRA -> {
-                    solved++;
-                    distribution.merge("extra", 1L, Long::sum);
+                    solved = Math.addExact(solved, 1);
+                    distribution.merge("extra", 1, Math::addExact);
                     if (!isArchive) {
                         currentStreak = continuesStreak(previousPlayedDay, day, currentStreak)
-                                ? currentStreak + 1 : 1;
+                                ? Math.addExact(currentStreak, 1) : 1;
                         bestStreak = Math.max(bestStreak, currentStreak);
                         lastSolvedDate = attempt.date();
                     }
                 }
                 case LOST -> {
-                    distribution.merge("lost", 1L, Long::sum);
+                    distribution.merge("lost", 1, Math::addExact);
                     if (!isArchive) {
                         currentStreak = 0;
                     }
@@ -185,20 +184,20 @@ public class UserStatsService {
     private boolean continuesStreak(
             LocalDate previousPlayedDay,
             LocalDate day,
-            long currentStreak
+            int currentStreak
     ) {
         return previousPlayedDay != null
                 && previousPlayedDay.plusDays(1).equals(day)
                 && currentStreak > 0;
     }
 
-    private Map<String, Long> emptyDistribution() {
-        Map<String, Long> distribution = new LinkedHashMap<>();
+    private Map<String, Integer> emptyDistribution() {
+        Map<String, Integer> distribution = new LinkedHashMap<>();
         for (int moves = 5; moves >= 0; moves--) {
-            distribution.put(String.valueOf(moves), 0L);
+            distribution.put(String.valueOf(moves), 0);
         }
-        distribution.put("extra", 0L);
-        distribution.put("lost", 0L);
+        distribution.put("extra", 0);
+        distribution.put("lost", 0);
         return distribution;
     }
 }

@@ -1,7 +1,7 @@
 package com.bundle.orbit.attempt.play;
 
-import com.bundle.orbit.attempt.RunDocument;
-import com.bundle.orbit.attempt.persistence.RunRepository;
+import com.bundle.orbit.run.persistence.RunDocument;
+import com.bundle.orbit.run.persistence.RunRepository;
 import com.bundle.orbit.config.GameDateWindow;
 import com.bundle.orbit.config.GameTime;
 import com.bundle.orbit.infrastructure.MongoRetry;
@@ -88,16 +88,18 @@ public class AttemptStartService {
         }
 
         RunDocument existing = attemptRepository
-                .findByUserIdAndDateAndPuzzleIdAndRevisionAndRetryNumber(
+                .findByUserIdAndDateAndRevision(
                         request.userId(),
                         request.date(),
-                        level.puzzleId(),
-                        level.revision(),
-                        0
+                        level.revision()
                 )
                 .orElse(null);
 
         if (existing != null) {
+            if (existing.puzzleId() != level.puzzleId()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Bu tarih ve sürüm başka bir bulmacada kullanılmış.");
+            }
             return;
         }
 

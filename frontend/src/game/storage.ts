@@ -9,7 +9,6 @@ export type Progress = {
   finishedAt: number | null;
   synced: boolean;
   verified?: boolean;
-  retryNumber?: number;
   extraMoves?: 0 | 3;
   adProof?: string;
   offerPending?: boolean;
@@ -26,7 +25,8 @@ function write(key: string, value: unknown): void {
 export const dayKey = (level: Level) => `orbit:v1:day:${level.date}`;
 
 export function loadProgress(level: Level): Progress | null {
-  const stored = read<Progress>(dayKey(level));
+  const stored = read<Progress & { retryNumber?: number }>(dayKey(level));
+  if (stored?.retryNumber) return null;
   if (!stored || stored.fingerprint !== fingerprint(level) || !Array.isArray(stored.swaps)) return null;
   let letters = [...level.start];
   for (const swap of stored.swaps) {

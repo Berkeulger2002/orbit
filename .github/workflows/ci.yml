@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: orbit-frontend/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -34,12 +34,15 @@ jobs:
             sleep 2
           done
       - name: Backend tests
+        working-directory: backend
         run: ./mvnw -B test
       - name: Frontend tests and build
-        working-directory: orbit-frontend
+        working-directory: frontend
         run: |
           npm ci
           npm test
           npm run build
       - name: Generator tests
-        run: python3 -m unittest discover -s tests
+        run: |
+          python3 -m pip install -r generator/requirements.txt
+          python3 -m unittest generator.tests.test_generator_cli generator.tests.test_generation_words generator.tests.test_state_cases

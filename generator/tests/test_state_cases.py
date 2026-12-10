@@ -3,11 +3,11 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-from orbit_level_demo import letter_kinds
+from generator.cli import letter_kinds
 
 
 CASES = json.loads(
-    (Path(__file__).resolve().parents[1] / "test-fixtures" / "state-cases.json")
+    (Path(__file__).resolve().parents[2] / "backend" / "test-fixtures" / "state-cases.json")
     .read_text(encoding="utf-8")
 )
 

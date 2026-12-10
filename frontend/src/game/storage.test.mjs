@@ -97,3 +97,8 @@ test('stale or illegal progress is rejected without clearing the extra reward', 
   claimExtraMoves(demoLevel, 'test-user');
   assert.equal(extraMovesClaimed(demoLevel, 'test-user'), true);
 });
+
+test('old replay progress is not submitted as a first run', () => {
+  saveProgress(demoLevel, progress([[3, 5]], null, { retryNumber: 1 }));
+  assert.equal(loadProgress(demoLevel), null);
+});

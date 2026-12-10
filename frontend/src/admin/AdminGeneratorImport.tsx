@@ -408,7 +408,7 @@ export default function AdminGeneratorImport({ token, selectedDay, onPublished }
                 }}>Aday {index + 1} · par {item.par} · {item.words.map(word =>
                     word.cells.map(id => item.solution[id]).join('')).join(', ')}</button>)}
         </div>}
-        <p className="admin-hint">Hazır JSON adayını da yükleyebilirsin. Terminal: <code>python3 generator/cli.py generate --from YYYY-AA-GG --days 1</code></p>
+        <p className="admin-hint">Hazır JSON adayını da yükleyebilirsin. Terminal: <code>.venv/bin/python generator/cli.py generate --from YYYY-AA-GG --days 1</code></p>
         <label>Aday JSON
             <input type="file" accept=".json,application/json" disabled={busy}
                    onChange={event => void loadFile(event)} />

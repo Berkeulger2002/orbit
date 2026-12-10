@@ -115,8 +115,7 @@ for (let offset = 0; offset < rows.length; offset += 500) {
     const old = existing.get(row.word);
     if (!old) {
       operations.push({updateOne: {filter: {langCode: 'tr', word: row.word},
-        update: {$setOnInsert: {_id: 'tr:' + row.word,
-          ...row, status: 'pending', blockReason: null,
+        update: {$setOnInsert: {...row, status: 'pending', blockReason: null,
           updatedAt: new Date()}}, upsert: true}});
     } else if (['length', 'rank', 'tier', 'pos', 'source']
         .some(field => (old[field] ?? null) !== (row[field] ?? null))) {

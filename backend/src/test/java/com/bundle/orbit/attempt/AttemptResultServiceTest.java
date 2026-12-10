@@ -1,6 +1,8 @@
 package com.bundle.orbit.attempt;
 
-import com.bundle.orbit.attempt.persistence.RunRepository;
+import com.bundle.orbit.run.persistence.RunDocument;
+
+import com.bundle.orbit.run.persistence.RunRepository;
 import com.bundle.orbit.attempt.play.AttemptResultService;
 import com.bundle.orbit.level.LevelDocument;
 import com.bundle.orbit.level.LevelPayload;
@@ -90,7 +92,7 @@ class AttemptResultServiceTest {
         RunDocument playing = new RunDocument(null, USER_ID, date,
                 1, 1, RunDocument.Status.PLAYING, List.of(), 0, 8,
                 0, null, "web", "test", Instant.now(), null);
-        when(attempts.findByUserIdAndDateAndPuzzleIdAndRevisionAndRetryNumber(USER_ID, date, 1, 1, 0))
+        when(attempts.findByUserIdAndDateAndRevision(USER_ID, date, 1))
                 .thenReturn(Optional.of(playing),
                         Optional.of(completed(date, RunDocument.Status.LOST,
                                 true, 0)));
@@ -111,7 +113,7 @@ class AttemptResultServiceTest {
 
         assertEquals(new AttemptResultService.ResultResponse(false, true, 0),
                 response);
-        verify(attempts, times(2)).findByUserIdAndDateAndPuzzleIdAndRevisionAndRetryNumber(USER_ID, date, 1, 1, 0);
+        verify(attempts, times(2)).findByUserIdAndDateAndRevision(USER_ID, date, 1);
         verifyNoMoreInteractions(attempts);
         verify(mongo).updateFirst(any(Query.class), any(Update.class),
                 eq(RunDocument.class));
@@ -125,7 +127,7 @@ class AttemptResultServiceTest {
         when(active.revision()).thenReturn(1);
         when(levels.findByDateAndLangCodeAndStatus(date, "tr",
                 LevelDocument.Status.APPROVED)).thenReturn(Optional.of(active));
-        when(attempts.findByUserIdAndDateAndPuzzleIdAndRevisionAndRetryNumber(USER_ID, date, 1, 1, 0))
+        when(attempts.findByUserIdAndDateAndRevision(USER_ID, date, 1))
                 .thenReturn(Optional.of(first));
         when(transactionManager.getTransaction(any()))
                 .thenReturn(new SimpleTransactionStatus());
@@ -174,7 +176,7 @@ class AttemptResultServiceTest {
     }
 
     private void verifyNoWrites(String date) {
-        verify(attempts).findByUserIdAndDateAndPuzzleIdAndRevisionAndRetryNumber(USER_ID, date, 1, 1, 0);
+        verify(attempts).findByUserIdAndDateAndRevision(USER_ID, date, 1);
         verifyNoMoreInteractions(attempts);
         verifyNoInteractions(mongo, dailyStats, userStats);
     }

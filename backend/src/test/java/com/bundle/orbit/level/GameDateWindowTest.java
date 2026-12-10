@@ -1,6 +1,6 @@
 package com.bundle.orbit.level;
 
-import com.bundle.orbit.attempt.persistence.RunRepository;
+import com.bundle.orbit.run.persistence.RunRepository;
 import com.bundle.orbit.attempt.play.AttemptResultService;
 import com.bundle.orbit.attempt.play.AttemptStartService;
 import com.bundle.orbit.config.GameDateWindow;

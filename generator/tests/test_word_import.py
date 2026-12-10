@@ -5,13 +5,18 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "orbit_import_words.py"
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "orbit_import_words.py"
 SPEC = importlib.util.spec_from_file_location("orbit_import_words", SCRIPT)
 IMPORT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(IMPORT)
 
 
 class WordImportTest(unittest.TestCase):
+    def test_new_words_get_mongodb_generated_ids(self):
+        script = IMPORT.mongo_script([{"word": "KALEM", "langCode": "tr"}])
+        self.assertIn("$setOnInsert: {...row", script)
+        self.assertNotIn("_id: 'tr:'", script)
+
     def test_turkish_case_and_first_source_priority(self):
         with tempfile.TemporaryDirectory() as directory:
             first = Path(directory) / "frequency.csv"

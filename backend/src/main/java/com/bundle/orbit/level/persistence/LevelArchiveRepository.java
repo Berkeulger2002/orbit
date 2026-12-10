@@ -26,7 +26,6 @@ public class LevelArchiveRepository {
 
     public List<Document> firstRunsThrough(String userId, String today) {
         Query query = Query.query(Criteria.where("userId").is(userId)
-                .and("retryNumber").is(0)
                 .and("superseded").ne(true)
                 .and("date").lte(today));
         query.fields().include("date").include("result.status");

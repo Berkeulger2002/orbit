@@ -1,7 +1,7 @@
 package com.bundle.orbit.attempt.play;
 
-import com.bundle.orbit.attempt.RunDocument;
-import com.bundle.orbit.attempt.persistence.RunRepository;
+import com.bundle.orbit.run.persistence.RunDocument;
+import com.bundle.orbit.run.persistence.RunRepository;
 import com.bundle.orbit.auth.HostTokenVerifier;
 import com.bundle.orbit.config.GameDateWindow;
 import com.bundle.orbit.config.GameTime;
@@ -118,13 +118,16 @@ public class AttemptResultService {
             return new ResultResponse(false, false, 0);
         }
 
-        var existing = attemptRepository.findByUserIdAndDateAndPuzzleIdAndRevisionAndRetryNumber(
+        var existing = attemptRepository.findByUserIdAndDateAndRevision(
                 request.userId(),
                 request.date(),
-                request.puzzleId(),
-                request.revision(),
-                0
+                request.revision()
         );
+
+        if (existing.isPresent() && existing.get().puzzleId() != request.puzzleId()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Bu tarih ve sürüm başka bir bulmacada kullanılmış.");
+        }
 
         if (existing.isPresent() && existing.get().status() != RunDocument.Status.PLAYING) {
             return previousResult(existing.get());
@@ -163,12 +166,10 @@ public class AttemptResultService {
             }
 
             RunDocument latest = attemptRepository
-                    .findByUserIdAndDateAndPuzzleIdAndRevisionAndRetryNumber(
+                    .findByUserIdAndDateAndRevision(
                             request.userId(),
                             request.date(),
-                            request.puzzleId(),
-                            request.revision(),
-                            0
+                            request.revision()
                     )
                     .orElseThrow();
             return previousResult(latest);
@@ -241,7 +242,6 @@ public class AttemptResultService {
                         .and("date").is(request.date())
                         .and("puzzleId").is(request.puzzleId())
                         .and("revision").is(request.revision())
-                        .and("retryNumber").is(0)
                         .and("result.status").is("PLAYING")
         );
 

@@ -36,18 +36,6 @@ export type Summary = {
   bestStreak: number;
 };
 
-export type RetryRun = {
-  retryNumber: number;
-  status: string;
-};
-
-export type RetryStats = {
-  retries: number;
-  completed: number;
-  solved: number;
-  successPercent: number;
-};
-
 export type ArchiveDay = {
   date: string;
   puzzleId: number;
@@ -172,55 +160,6 @@ export const submitResult = (
           platform: 'web',
           appVersion: '0.1.0',
         },
-        session.token
-    );
-
-export const startRetry = (level: Level, session: Session) =>
-    request<RetryRun>(
-        '/api/retry/start',
-        'POST',
-        {
-          userId: session.userId,
-          date: level.date,
-          puzzleId: level.puzzleId,
-          revision: level.revision,
-        },
-        session.token
-    );
-
-export const submitRetry = (
-    level: Level,
-    session: Session,
-    retryNumber: number,
-    swaps: number[][],
-    outcome: Outcome,
-    durationSec: number,
-    extraMoves: 0 | 3 = 0,
-    adProof?: string
-) =>
-    request<ResultResponse>(
-        '/api/retry/result',
-        'POST',
-        {
-          userId: session.userId,
-          date: level.date,
-          puzzleId: level.puzzleId,
-          revision: level.revision,
-          retryNumber,
-          swaps,
-          extraMoves,
-          adProof,
-          outcome,
-          durationSec,
-        },
-        session.token
-    );
-
-export const getRetryStats = (session: Session) =>
-    request<RetryStats>(
-        `/api/retry/stats?userId=${encodeURIComponent(session.userId)}`,
-        'GET',
-        undefined,
         session.token
     );
 

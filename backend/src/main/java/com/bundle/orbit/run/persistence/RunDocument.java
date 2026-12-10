@@ -1,4 +1,4 @@
-package com.bundle.orbit.attempt;
+package com.bundle.orbit.run.persistence;
 
 import java.time.Instant;
 import java.util.List;
@@ -14,7 +14,6 @@ public record RunDocument(
 
         String userId,
         String date,
-        int retryNumber,
         int puzzleId,
         int revision,
 
@@ -49,15 +48,15 @@ public record RunDocument(
             Instant startedAt, Instant finishedAt, boolean archive
     ) {
         this(
-                id == null ? key(userId, date, puzzleId, revision, 0) : id,
-                1, "tr", userId, date, 0, puzzleId, revision, status, swaps,
+                id == null ? key(userId, date, revision) : id,
+                1, "tr", userId, date, puzzleId, revision, status, swaps,
                 extraMoves, movesLeft, durationSec, verified,
                 platform, appVersion, startedAt, finishedAt, false, archive
         );
     }
 
-    public static String key(String userId, String date, int puzzleId, int revision, int retryNumber) {
-        return userId + ":" + date + ":" + puzzleId + ":" + revision + ":" + retryNumber;
+    public static String key(String userId, String date, int revision) {
+        return userId + ":" + date + ":" + revision;
     }
 
     public enum Status {

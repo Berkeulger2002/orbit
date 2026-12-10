@@ -1,6 +1,7 @@
 package com.bundle.orbit.admin.words;
 
 import com.bundle.orbit.words.WordDocument;
+import com.bundle.orbit.words.persistence.WordRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -13,9 +14,9 @@ import org.springframework.web.server.ResponseStatusException;
 public class AdminWordService {
     private static final Set<String> STATUSES = Set.of("ok", "pending", "blocked");
     private static final int MAX_SEARCH_LENGTH = 32;
-    private final AdminWordRepository repository;
+    private final WordRepository repository;
 
-    public AdminWordService(AdminWordRepository repository) {
+    public AdminWordService(WordRepository repository) {
         this.repository = repository;
     }
 
@@ -31,7 +32,10 @@ public class AdminWordService {
                     "Kelime filtresi veya sayfa sınırı geçersiz."
             );
         }
-        return repository.list(turkishUpper(term), status, tier, page, size);
+        WordRepository.WordPage result =
+                repository.list(turkishUpper(term), status, tier, page, size);
+        return new WordPageResponse(result.items(), result.page(), result.size(),
+                result.total(), result.totalPages());
     }
 
     public WordDocument setStatus(String id, StatusRequest request) {
@@ -66,7 +70,8 @@ public class AdminWordService {
         if (word == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Kelime bulunamadı.");
         }
-        return repository.upcomingUsage(word.word());
+        WordRepository.WordUsage result = repository.upcomingUsage(word.word());
+        return new WordUsageResponse(result.word(), result.upcomingDates(), result.spareCount());
     }
 
     private String turkishUpper(String value) {

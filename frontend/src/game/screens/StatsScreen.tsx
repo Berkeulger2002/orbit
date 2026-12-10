@@ -1,8 +1,7 @@
-import { isDemo, type RetryStats, type Summary } from '../../api.ts';
+import { isDemo, type Summary } from '../../api.ts';
 
-export default function StatsScreen({ summary, retryStats, onClose }: {
+export default function StatsScreen({ summary, onClose }: {
   summary: Summary | null;
-  retryStats: RetryStats | null;
   onClose: () => void;
 }) {
   return (
@@ -82,21 +81,6 @@ export default function StatsScreen({ summary, retryStats, onClose }: {
                         <span>En iyi seri</span>
                       </div>
 
-                      <div>
-                        <strong>
-                          {retryStats?.retries ?? 0}
-                        </strong>
-                        <span>Tekrar sayısı</span>
-                      </div>
-
-                      <div>
-                        <strong>
-                          {retryStats?.successPercent ??
-                              0}
-                          %
-                        </strong>
-                        <span>Tekrar başarısı</span>
-                      </div>
                     </div>
                 ) : (
                     <p>

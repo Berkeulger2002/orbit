@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  getLevel, getLevelByDate, getSummary, getRetryStats, isDemo,
-  startGame, startRetry,
-  type ArchiveDay, type RetryStats, type Session, type Summary,
+  getLevel, getLevelByDate, getSummary, isDemo, startGame,
+  type ArchiveDay, type Session, type Summary,
 } from '../../api.ts';
 import {
   applySwap, canSwap, isSolved, parseLevel, type Level,
@@ -18,6 +17,7 @@ import {
   type WordWave,
 } from '../gameFlow.ts';
 import { useResultSync } from './useResultSync.ts';
+import { playCompletedWordSound } from '../wordSound.ts';
 import { hostConfigured, hostEvent, hostUserId, requestRewardedAd } from '../../host/bridge.ts';
 
 export function useGameController() {
@@ -48,14 +48,12 @@ export function useGameController() {
 
   const [summary, setSummary] =
       useState<Summary | null>(null);
-  const [retryStats, setRetryStats] =
-      useState<RetryStats | null>(null);
-  const { syncing, syncError, setSyncing, setSyncError, syncResult } =
-      useResultSync(setProgress, setSummary, setRetryStats);
+  const { syncing, syncError, syncResult } =
+      useResultSync(setProgress, setSummary);
   const [wordWave, setWordWave] =
       useState<WordWave | null>(null);
 
-  async function boot(date?: string, replayCompleted = false) {
+  async function boot(date?: string) {
     setLoading(true);
     setError('');
     setRequestedDate(date);
@@ -78,17 +76,9 @@ export function useGameController() {
       if (!isDemo) {
         const session = archiveUser ?? await ensureSession();
 
-        if (replayCompleted) {
-          const run = await startRetry(day, session);
-          if (saved.retryNumber !== run.retryNumber) {
-            saved = { ...freshProgress(day), retryNumber: run.retryNumber };
-            saveProgress(day, saved);
-          }
-        } else if (!saved.retryNumber) {
-          await startGame(day, session);
-          hostEvent('ORBIT_GAME_STARTED', { date: day.date,
-            puzzleId: day.puzzleId, revision: day.revision });
-        }
+        await startGame(day, session);
+        hostEvent('ORBIT_GAME_STARTED', { date: day.date,
+          puzzleId: day.puzzleId, revision: day.revision });
 
         setArchiveSession(session);
 
@@ -238,6 +228,8 @@ export function useGameController() {
             : null
     );
 
+    if (waveDelays) playCompletedWordSound();
+
     setProgress(next);
 
     setNotice(
@@ -301,59 +293,10 @@ export function useGameController() {
     if (!isDemo) {
       try {
         const session = await ensureSession();
-        const [overview, retries] =
-            await Promise.all([
-              getSummary(session),
-              getRetryStats(session),
-            ]);
-
-        setSummary(overview);
-        setRetryStats(retries);
+        setSummary(await getSummary(session));
       } catch {
         // Açık panel bağlantı hatasını gösterir.
       }
-    }
-  }
-
-  async function retryPuzzle() {
-    if (
-        !level ||
-        !progress ||
-        !progress.synced ||
-        syncing
-    ) {
-      return;
-    }
-
-    setSyncing(true);
-    setSyncError('');
-
-    try {
-      const run = await startRetry(
-          level,
-          await ensureSession()
-      );
-
-      const next = {
-        ...freshProgress(level),
-        retryNumber: run.retryNumber,
-      };
-
-      saveProgress(level, next);
-      setProgress(next);
-      setSelected(null);
-      setWordWave(null);
-      setNotice(
-          'Yeni deneme başladı. İki harfe dokun.'
-      );
-    } catch (cause) {
-      setSyncError(
-          cause instanceof Error
-              ? cause.message
-              : 'Yeniden deneme başlatılamadı.'
-      );
-    } finally {
-      setSyncing(false);
     }
   }
 
@@ -377,10 +320,8 @@ export function useGameController() {
   function chooseArchive(day: ArchiveDay) {
     closeArchive();
 
-    if (day.status === 'SOLVED' || day.status === 'SOLVED_EXTRA'
-        || day.status === 'LOST') {
-      void boot(day.date, true);
-    } else if (level?.date !== day.date) {
+    if (day.status !== 'SOLVED' && day.status !== 'SOLVED_EXTRA'
+        && day.status !== 'LOST' && level?.date !== day.date) {
       void boot(day.date);
     }
   }
@@ -416,9 +357,9 @@ export function useGameController() {
     level, progress, selected, notice, error, loading, adBusy,
     showHelp, setShowHelp, showStats, setShowStats, showArchive,
     archiveSession, archiveError, requestedDate, todayDate,
-    closeArchive, summary, retryStats, syncing, syncError, wordWave,
+    closeArchive, summary, syncing, syncError, wordWave,
     letters, movesLeft, syncResult, boot, chooseCell,
-    acceptExtraMoves, declineExtraMoves, openStats, retryPuzzle,
+    acceptExtraMoves, declineExtraMoves, openStats,
     openArchive, chooseArchive, returnToday, resetDemo, closeHelp,
     setSelected,
   };

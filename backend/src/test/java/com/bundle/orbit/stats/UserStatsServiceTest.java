@@ -1,6 +1,6 @@
 package com.bundle.orbit.stats;
 
-import com.bundle.orbit.attempt.RunDocument;
+import com.bundle.orbit.run.persistence.RunDocument;
 import org.bson.Document;
 import com.bundle.orbit.stats.user.UserStatsService;
 import org.junit.jupiter.api.Test;
@@ -63,5 +63,20 @@ class UserStatsServiceTest {
         assertInstanceOf(Integer.class, stored.get("currentStreak"));
         assertInstanceOf(Integer.class, stored.get("bestStreak"));
         assertInstanceOf(Integer.class, stored.get("distribution", Document.class).get("4"));
+    }
+
+    @Test
+    void rebuildingSummaryWritesInt32Counters() {
+        String user = "user-" + UUID.randomUUID();
+        stats.rebuild(user);
+
+        Document stored = mongo.getDb().getCollection("users")
+                .find(new Document("_id", user)).first();
+        assertInstanceOf(Integer.class, stored.get("played"));
+        assertInstanceOf(Integer.class, stored.get("solved"));
+        assertInstanceOf(Integer.class, stored.get("currentStreak"));
+        assertInstanceOf(Integer.class, stored.get("bestStreak"));
+        stored.get("distribution", Document.class).values()
+                .forEach(value -> assertInstanceOf(Integer.class, value));
     }
 }

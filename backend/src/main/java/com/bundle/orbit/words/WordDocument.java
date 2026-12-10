@@ -1,12 +1,13 @@
 package com.bundle.orbit.words;
 
 import java.time.Instant;
-import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
+import org.springframework.data.mongodb.core.mapping.FieldType;
+import org.springframework.data.mongodb.core.mapping.MongoId;
 
 @Document(collection = "words")
 public record WordDocument(
-        @Id String id,
+        @MongoId(FieldType.OBJECT_ID) String id,
         String word,
         String langCode,
         int length,

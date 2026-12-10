@@ -1,5 +1,7 @@
 package com.bundle.orbit.attempt;
 
+import com.bundle.orbit.run.persistence.RunDocument;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -51,7 +53,7 @@ class ReplacementResultIntegrationTest {
         mongo.insert(new Document("_id", USER + ":" + date + ":0")
                 .append("userId", USER).append("date", date)
                 .append("puzzleId", 14).append("revision", 1)
-                .append("retryNumber", 0).append("superseded", true)
+                .append("superseded", true)
                 .append("result", new Document("status", "LOST")
                         .append("verified", true)), "runs");
         mongo.insert(new RunDocument(null, USER, date, 15, 1,

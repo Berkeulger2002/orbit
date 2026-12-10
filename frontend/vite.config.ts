@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite';
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -9,6 +10,10 @@ const execFileAsync = promisify(execFile);
 
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
+  const projectEnv = loadEnv(mode, resolve(process.cwd(), '..'), '');
+  const localMongoUri = 'mongodb://127.0.0.1:27019/orbit?replicaSet=rsOrbit&directConnection=true';
+  const pythonInVenv = resolve(process.cwd(), '..', '.venv',
+    process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python3');
   const localAdminProxy = command === 'serve'
     && env.VITE_ORBIT_ADMIN_PROXY === 'true';
 
@@ -52,18 +57,30 @@ export default defineConfig(({ command, mode }) => {
           }
           const output = await mkdtemp(join(tmpdir(), 'orbit-candidates-'));
           try {
-            await execFileAsync('python3', [
+            await execFileAsync(existsSync(pythonInVenv) ? pythonInVenv : 'python3', [
               'generator/cli.py', 'generate', '--from', day, '--days', '1', '--output', output,
               ...(variation ? ['--variation', variation] : []),
               ...(excludedShapes ? ['--exclude-shapes', excludedShapes] : []),
-            ], { cwd: resolve(process.cwd(), '..'), timeout: 120_000, maxBuffer: 1024 * 1024 });
+            ], {
+              cwd: resolve(process.cwd(), '..'),
+              env: {
+                ...process.env,
+                ORBIT_MONGODB_URI: env.ORBIT_MONGODB_URI || projectEnv.ORBIT_MONGODB_URI || localMongoUri,
+              },
+              timeout: 120_000,
+              maxBuffer: 1024 * 1024,
+            });
             const files = (await readdir(output)).filter(file => file.endsWith('.json')).sort();
             const candidates = await Promise.all(files.map(async file =>
               JSON.parse(await readFile(join(output, file), 'utf8'))));
             response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
               .end(JSON.stringify(candidates));
           } catch (error) {
-            const message = error instanceof Error ? error.message : 'Aday üretilemedi.';
+            const stderr = error && typeof error === 'object' && 'stderr' in error
+              && typeof error.stderr === 'string' ? error.stderr.trim() : '';
+            const message = stderr
+              ? stderr.replace(/^Hata:\s*/, '').slice(0, 500)
+              : 'Aday üretilemedi. Python ve Mongo bağlantısını kontrol et.';
             response.writeHead(500, { 'Content-Type': 'application/json' })
               .end(JSON.stringify({ message }));
           } finally {
