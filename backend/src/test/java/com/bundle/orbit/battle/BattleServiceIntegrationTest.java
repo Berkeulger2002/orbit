@@ -176,6 +176,28 @@ class BattleServiceIntegrationTest {
     }
 
     @Test
+    void expiredTurnsFinishTheMatchAndBothPlayersCanResumeItsResult() {
+        String alice = UUID.randomUUID().toString();
+        String bob = UUID.randomUUID().toString();
+        String matchId = battle.join(alice).matchId();
+        BattleView started = battle.join(bob);
+        for (int turn = 0; turn < started.maxTurns(); turn++) {
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(matchId)),
+                    new Update().set("deadlineAt", Instant.now().minusSeconds(1)),
+                    BattleMatch.class);
+            battle.current(alice);
+        }
+        BattleView forAlice = battle.current(alice);
+        BattleView forBob = battle.current(bob);
+        assertEquals("FINISHED", forAlice.status());
+        assertEquals(forAlice.matchId(), forBob.matchId());
+        assertEquals(forAlice.letters(), forBob.letters());
+        assertEquals(started.maxTurns(), forAlice.turnsPlayed());
+        assertEquals(-1, forAlice.winnerSeat());
+        assertEquals(List.of(0, 0), forAlice.scores());
+    }
+
+    @Test
     void concurrentSearchesCannotTakeTheSameWaitingSeat() throws Exception {
         String alice = UUID.randomUUID().toString();
         String firstId = battle.join(alice).matchId();
