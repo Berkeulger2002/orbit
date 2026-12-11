@@ -1,9 +1,9 @@
-package com.bundle.orbit.attempt;
+package com.bundle.orbit.run;
 
-import com.bundle.orbit.run.persistence.RunDocument;
+import com.bundle.orbit.run.RunDocument;
 
-import com.bundle.orbit.run.persistence.RunRepository;
-import com.bundle.orbit.attempt.play.AttemptResultService;
+import com.bundle.orbit.run.RunRepository;
+import com.bundle.orbit.run.AttemptResultService;
 import com.bundle.orbit.level.LevelDocument;
 import com.bundle.orbit.level.LevelPayload;
 import com.bundle.orbit.level.persistence.LevelRepository;
@@ -53,7 +53,7 @@ class AttemptResultServiceTest {
         AttemptResultService service = serviceWith(date, first);
 
         AttemptResultService.ResultResponse response = service.submit(
-                request(date, List.of(), ResultRequest.Outcome.LOST)
+                request(date, List.of(), AttemptResultService.ResultRequest.Outcome.LOST)
         );
 
         assertEquals(new AttemptResultService.ResultResponse(false, true, 5),
@@ -71,7 +71,7 @@ class AttemptResultServiceTest {
         AttemptResultService.ResultResponse response = service.submit(
                 request(date,
                         List.of(List.of(3, 5), List.of(1, 4), List.of(0, 6)),
-                        ResultRequest.Outcome.SOLVED)
+                        AttemptResultService.ResultRequest.Outcome.SOLVED)
         );
 
         assertEquals(new AttemptResultService.ResultResponse(false, false, 0),
@@ -108,7 +108,7 @@ class AttemptResultServiceTest {
         AttemptResultService.ResultResponse response = service.submit(
                 request(date,
                         List.of(List.of(3, 5), List.of(1, 4), List.of(0, 6)),
-                        ResultRequest.Outcome.SOLVED)
+                        AttemptResultService.ResultRequest.Outcome.SOLVED)
         );
 
         assertEquals(new AttemptResultService.ResultResponse(false, true, 0),
@@ -143,9 +143,9 @@ class AttemptResultServiceTest {
                 Instant.now(), Instant.now());
     }
 
-    private ResultRequest request(String date, List<List<Integer>> swaps,
-            ResultRequest.Outcome outcome) {
-        return new ResultRequest(USER_ID, date, 1, 1, swaps, 0, outcome,
+    private AttemptResultService.ResultRequest request(String date, List<List<Integer>> swaps,
+            AttemptResultService.ResultRequest.Outcome outcome) {
+        return new AttemptResultService.ResultRequest(USER_ID, date, 1, 1, swaps, 0, outcome,
                 45, "web", "test");
     }
 

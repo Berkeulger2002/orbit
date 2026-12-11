@@ -1,4 +1,4 @@
-package com.bundle.orbit.attempt.play;
+package com.bundle.orbit.run;
 
 import com.bundle.orbit.auth.GuestAuthorizationService;
 import org.springframework.http.HttpHeaders;

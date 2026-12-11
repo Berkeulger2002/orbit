@@ -1,4 +1,4 @@
-package com.bundle.orbit.admin.infrastructure;
+package com.bundle.orbit.config;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;

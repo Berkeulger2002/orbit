@@ -7,9 +7,9 @@ Günlük kelime bulmacasının Spring Boot API'si, React oyuncu/panel arayüzü 
 - `backend/src/main/java`: oyuncu ve yönetici API'leri, oyun oturumları, bölüm yayını, istatistikler ve MongoDB erişimi.
 - `backend/src/test/java`: backend testleri ve yalnızca `local` profiliyle test sınıf yolunda çalışan demo başlangıç yardımcıları. Bunlar üretim JAR'ına girmez.
 - `frontend`: React/Vite oyuncu ve yönetici ekranları. API'siz örnek bölüm `frontend/src/demo` içindedir; oyun kuralları `frontend/src/game/game.ts` içindedir.
-- `generator/cli.py`: backend'den bağımsız tek aday üreticisi ve komutu.
+- `generator/cli.py`: aday üreticisinin komut satırı girişi. Kelime seçimi, şablonlar, tahta doldurma, karıştırma, par hesabı ve kontroller ayrı `generator/` modüllerindedir.
 - `backend/test-fixtures` ve `generator/tests`: ortak durum örnekleri ve Python üretici testleri.
-- `scripts`: mevcut veriyi yeni modele taşımak veya incelemek için bir defalık araçlar. Çalıştırılmadıkça veriyi değiştirmezler.
+- `scripts`: kelime içe aktarma aracı.
 
 ## Yerelde çalıştırma
 
@@ -68,8 +68,6 @@ python3 scripts/orbit_import_words.py --source /tam/yol/kelimeler.csv --apply
 
 İlk komut yalnızca dosyayı kontrol eder ve sayı verir. `--apply` yerel `orbit-mongo-rs` konteynerinin `orbit` veritabanına yazar; `--database` ve `--container` seçenekleri değiştirilebilir. Tekrar çalıştırma aynı kayıtları çoğaltmaz. İçe aktarma mevcut kelimelerin editörce verilmiş `status` ve `blockReason` alanlarını değiştirmez. GDD 10.3 dosyaları elde olmadığından [Orbit başlangıç kelime kaynağı](words/README.md) ayrıca hazırlandı. TDK sitesine toplu istek yapılmaz.
 
-Eski `tr:KELİME` biçimindeki `_id` değerlerini dönüştürmek için `ORBIT_MONGODB_URI` tanımlıyken `.venv/bin/python scripts/orbit_words_objectids.py` ile önce sayıları görün; `--apply` her kaydı ayrı bir MongoDB işlemi içinde taşır ve kelime alanlarını korur. Bu işlem replica set gerektirir ve yönetici API'sinin kullandığı kimlikleri değiştirir; açık yönetici sayfasını yenileyin.
-
 Yönetim panelindeki **Kelimeler** sekmesi `GET /api/admin/words` üzerinden arama, durum ve seviye filtresi sunar. Seçilen kelime `POST /api/admin/words/{id}/status` ile `ok`, `pending` veya gerekçeli `blocked` durumuna alınır. Bu yönetici yolları admin token gerektirir.
 
 Üretimde yalnızca `ok` durumundaki 3–6 harfli Türkçe kelimeler kullanılır. Henüz onaylı kelime yoksa üretim hata verir. Kaydedilen adayda kullanılan kelimeler, kelime listesi özeti, seed, yöntem, üretici sürümü, üretim zamanı, hedef tarih ve dışlanan kelime sayısı korunur; `difficulty.avgTier` seçilen kelimelerin seviyesinden hesaplanır. Bir kelime engellendiğinde yaklaşan bölümlerdeki kullanımı kelime sayfasında uyarı olarak görünür; kaydedilmiş tahtalar değişmez.
@@ -90,7 +88,7 @@ Panelde **Yeni üç aday üret** düğmesine her basış yeni bir aday serisi ol
 
 ## Panel akışı
 
-`levels` kayıtları ayrıca Compass'ta okunabilen `wordTexts`, `solutionRows` ve `startRows` alanlarını tutar. Satır alanları her elemanı bir tahta satırı olan dizilerdir; örneğin `["·M··", "KALE", "·S··", "·A··"]`. Bunlar hücre ve harf dizilerinden otomatik türetilen önizlemelerdir; oyun doğrulaması hücre ve harf dizilerini kullanır. Eski seviyeler için `scripts/orbit_backfill_level_previews.js` varsayılan olarak yalnızca önizleme yapar; `ORBIT_APPLY=1` ile eksik veya eski metin biçimindeki alanları dönüştürür.
+`levels` kayıtları ayrıca Compass'ta okunabilen `wordTexts`, `solutionRows` ve `startRows` alanlarını tutar. Satır alanları her elemanı bir tahta satırı olan dizilerdir; örneğin `["·M··", "KALE", "·S··", "·A··"]`. Bunlar hücre ve harf dizilerinden otomatik türetilen önizlemelerdir; oyun doğrulaması hücre ve harf dizilerini kullanır. Yeni kayıtlar bu alanları otomatik yazar; eski kayıtlarda alanlar eksik olabilir.
 
 Yönetim panelinde **Bölümler** sekmesi 30 günlük takvimi gösterir. Gün seçildikten sonra yerel panelde **Üç aday üret** ile adaylar hazırlanabilir. Ayrı üreticinin staging'e gönderdiği adaylar da hedef günün altında görünür. Adayın kelimeleri, par ve tahtası incelenir; **Adayı oyna** gerçek `game.ts` takas kurallarıyla deneme yapar. **Bu adayı yayımla** taslak oluşturma, onay ve yayınlamayı tek MongoDB transaction'ında tamamlar; başarısızlıkta taslak kalmaz. **Yedek bölümler** alanından mevcut bir yedek de tek adımla yayımlanabilir. Yayınlayan kimlik şu anda `admin-panel` olarak kaydedilir. İstatistikler ve kelimeler ayrı sekmelerdedir.
 
@@ -104,8 +102,10 @@ Ek hamlede oyun `ORBIT_AD_REQUEST` mesajını `{placement:'extra_moves',date,rev
 
 ## Dağıtım ve CI
 
-`users` koleksiyonundaki eski BSON `Long` sayaçlarını `Int32` yapmak için `ORBIT_MONGODB_URI` tanımlıyken `.venv/bin/python scripts/orbit_users_int32.py` ile önce değişecek kayıtları görün; aynı komutu `--apply` ile çalıştırınca değerler korunarak türler dönüştürülür. Yeni backend sürümü kullanıcı sayaçlarını doğrudan `Int32` olarak yazar.
+Backend `backend/Dockerfile`, frontend `frontend/Dockerfile` ile derlenir. Frontend derlemesinde `VITE_ORBIT_API_BASE_URL` HTTPS API adresi, host içinde çalışacaksa `VITE_ORBIT_HOST_ORIGIN` de kesin host origin olarak verilir. Uygulama açılışında yalnızca indeksler oluşturulur; veri taşıma veya silme yapılmaz. `.github/workflows/ci.yml`, MongoDB replica set üzerinde backend testlerini, frontend test ve derlemesini, Python üretici testlerini çalıştırır.
 
-Eski veride aynı `userId + date + revision` değerini taşıyan oyunlar varsa benzersiz indeks kurulmaz. `ORBIT_MONGODB_URI` tanımlıyken `.venv/bin/python scripts/orbit_archive_superseded_runs.py` çakışmaları önizler; `--apply` yalnızca her grupta tek etkin oyun bulunduğunda `superseded: true` kayıtları `legacy-superseded-runs` koleksiyonuna kopyalayıp doğruladıktan sonra `runs` içinden taşır. Birden fazla etkin oyun varsa işlem durur ve kayıtlar elle incelenir.
+Dağıtım kontrol listesi:
 
-Backend `backend/Dockerfile`, frontend `frontend/Dockerfile` ile derlenir. Frontend derlemesinde `VITE_ORBIT_API_BASE_URL` HTTPS API adresi, host içinde çalışacaksa `VITE_ORBIT_HOST_ORIGIN` de kesin host origin olarak verilir. Backend ortamında `ORBIT_MONGODB_URI`, `ORBIT_ADMIN_TOKEN`, `ORBIT_ALLOWED_ORIGINS` ve `ORBIT_HOST_SECRET` tanımlanır; güvenilir proxy varsa `ORBIT_TRUSTED_PROXY_CIDRS` de tanımlanır. Örnek değerler `.env.example` dosyasındadır. `SPRING_PROFILES_ACTIVE=staging` veya `prod` seçilir. Gerçek secret dosyaları repoya konmaz. Uygulama açılışında eski `retryNumber > 0` kayıtları `legacy-replay-runs` koleksiyonuna taşınır, eski `run_game_retry_unique` indeksi düşürülür ve `runs` için `userId + date + revision` benzersiz indeksi kurulur. Diğer mükerrer kayıtlar varsa indeks kurulumu hata verir; veriler otomatik silinmez. `.github/workflows/ci.yml`, MongoDB replica set üzerinde backend testlerini, frontend test ve derlemesini, Python üretici testlerini çalıştırır.
+1. `SPRING_PROFILES_ACTIVE=staging` veya `prod` seçin; `ORBIT_MONGODB_URI`, `ORBIT_ADMIN_TOKEN`, `ORBIT_ALLOWED_ORIGINS` ve `ORBIT_HOST_SECRET` değerlerini ortamda tanımlayın.
+2. `ORBIT_TRUSTED_PROXY_CIDRS` değerine **backend'e doğrudan bağlanan kendi yük dengeleyicinizin gerçek CIDR aralıklarını** yazın. Staging ve prod bu değer boşsa başlamaz. Yük dengeleyici `X-Forwarded-For` başlığına gerçek istemci IP'sini sona eklemeli; backend'e doğrudan erişim kapalı olmalıdır.
+3. Eski veritabanından geçiyorsanız indekslerle çakışan eski veriyi dağıtımdan önce temizleyin. Yeni uygulama bunu açılışta taşımaz. Gerçek secret dosyalarını repoya koymayın. Örnek anahtarlar `.env.example` dosyasındadır.

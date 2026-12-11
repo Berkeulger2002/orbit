@@ -1,9 +1,9 @@
 package com.bundle.orbit.admin;
 
 import com.bundle.orbit.admin.levels.AdminLevelPublicationService;
-import com.bundle.orbit.run.persistence.RunDocument;
-import com.bundle.orbit.attempt.play.AttemptResultService;
-import com.bundle.orbit.attempt.play.AttemptStartService;
+import com.bundle.orbit.run.RunDocument;
+import com.bundle.orbit.run.AttemptResultService;
+import com.bundle.orbit.run.AttemptStartService;
 import com.bundle.orbit.config.GameTime;
 import com.bundle.orbit.level.LevelDocument;
 import com.bundle.orbit.level.LevelPayload;
@@ -108,18 +108,18 @@ class AdminLevelEmergencyReplacementTest {
                 List.of(3, 4), List.of(6, 13), List.of(7, 10),
                 List.of(8, 13), List.of(10, 11), List.of(11, 12),
                 List.of(12, 13), List.of(13, 16));
-        ResultRequest stale = new ResultRequest(userId, date,
+        AttemptResultService.ResultRequest stale = new AttemptResultService.ResultRequest(userId, date,
                 first.puzzleId(), first.revision(), swaps, 0,
-                ResultRequest.Outcome.SOLVED, 70, "test", "test");
+                AttemptResultService.ResultRequest.Outcome.SOLVED, 70, "test", "test");
         assertFalse(resultService.submit(stale).accepted());
         assertEquals(0, dailyStats.getForDate(date, "tr").finished());
 
-        startService.start(new StartRequest(userId, date,
+        startService.start(new AttemptStartService.StartRequest(userId, date,
                 second.puzzleId(), "test", "test"));
         assertEquals(1, dailyStats.getForDate(date, "tr").started());
-        ResultRequest result = new ResultRequest(userId, date,
+        AttemptResultService.ResultRequest result = new AttemptResultService.ResultRequest(userId, date,
                 second.puzzleId(), second.revision(), swaps, 0,
-                ResultRequest.Outcome.SOLVED, 70, "test", "test");
+                AttemptResultService.ResultRequest.Outcome.SOLVED, 70, "test", "test");
         assertTrue(resultService.submit(result).accepted());
         assertFalse(resultService.submit(result).accepted());
         assertEquals(1, dailyStats.getForDate(date, "tr").finished());

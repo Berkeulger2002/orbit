@@ -72,6 +72,6 @@ class AdminStandbyLevelServiceTest {
                 List.of("M", "K", "A", "L", "E", "S", "A"),
                 List.of("A", "E", "A", "S", "K", "L", "M"),
                 3, 8, new LevelDocument.Difficulty(3, 7, 1.0, 0, 0),
-                "test", 42L);
+                "test", 42L, null);
     }
 }

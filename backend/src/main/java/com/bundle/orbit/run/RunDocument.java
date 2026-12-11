@@ -1,4 +1,4 @@
-package com.bundle.orbit.run.persistence;
+package com.bundle.orbit.run;
 
 import java.time.Instant;
 import java.util.List;

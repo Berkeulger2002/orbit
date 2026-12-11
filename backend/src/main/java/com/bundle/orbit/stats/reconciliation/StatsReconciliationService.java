@@ -1,6 +1,6 @@
 package com.bundle.orbit.stats.reconciliation;
 
-import com.bundle.orbit.run.persistence.RunDocument;
+import com.bundle.orbit.run.RunDocument;
 import com.bundle.orbit.stats.DailyStatsDocument;
 import com.bundle.orbit.stats.user.UserStatsService;
 import java.time.LocalDate;

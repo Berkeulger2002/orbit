@@ -1,4 +1,4 @@
-package com.bundle.orbit.infrastructure;
+package com.bundle.orbit.config;
 
 import com.mongodb.MongoException;
 import org.springframework.dao.DuplicateKeyException;

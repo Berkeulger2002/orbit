@@ -1,4 +1,4 @@
-package com.bundle.orbit.attempt.play;
+package com.bundle.orbit.run;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;

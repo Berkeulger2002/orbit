@@ -1,6 +1,6 @@
 package com.bundle.orbit.stats;
 
-import com.bundle.orbit.run.persistence.RunDocument;
+import com.bundle.orbit.run.RunDocument;
 import org.bson.Document;
 import com.bundle.orbit.stats.user.UserStatsService;
 import org.junit.jupiter.api.Test;
