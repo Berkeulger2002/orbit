@@ -76,8 +76,6 @@ public class AdminLevelPublicationService {
         if (standby == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Aday bulunamadı.");
         }
-        AdminLevelValidationHelper.requireMatchingTargetDate(standby.generation(), date);
-
         if (standby.status() == LevelDocument.Status.DRAFT) {
             standbyService.approve(standbyId);
         }
@@ -313,6 +311,8 @@ public class AdminLevelPublicationService {
             );
         }
 
+        rejectRecentlyPublishedWords(plan, uniqueWords);
+
         if (current != null) {
             long retired = mongoTemplate.updateFirst(
                     new Query(Criteria.where("_id").is(current.id())
@@ -358,6 +358,25 @@ public class AdminLevelPublicationService {
                 plan.nextRevision(),
                 current != null
         );
+    }
+
+    private void rejectRecentlyPublishedWords(PublicationPlan plan, Set<String> words) {
+        String since = LocalDate.parse(plan.date()).minusDays(59).toString();
+        Query recent = Query.query(Criteria.where("langCode").is(plan.langCode())
+                .and("date").gte(since).lt(plan.date())
+                .and("status").in(LevelDocument.Status.APPROVED,
+                        LevelDocument.Status.RETIRED));
+        for (LevelDocument earlier : mongoTemplate.find(recent, LevelDocument.class)) {
+            List<String> earlierWords = earlier.usedWords() != null
+                    ? earlier.usedWords()
+                    : AdminStandbyLevelService.usedWords(earlier.words(), earlier.solution());
+            for (String word : earlierWords) {
+                if (words.contains(word)) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "Bu kelime son 59 günde yayımlandı: " + word);
+                }
+            }
+        }
     }
 
     private void supersedeOldRuns(PublicationPlan plan, LevelDocument previous) {
