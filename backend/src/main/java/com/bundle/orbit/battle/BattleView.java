@@ -15,6 +15,7 @@ public record BattleView(
         int turnsPlayed,
         int maxTurns,
         Instant deadlineAt,
+        Instant serverNow,
         List<Integer> scores,
         List<String> letters,
         List<GameRules.CellState> states,

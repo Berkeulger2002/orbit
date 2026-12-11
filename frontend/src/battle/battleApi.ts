@@ -11,6 +11,7 @@ export type BattleView = {
   turnsPlayed: number;
   maxTurns: number;
   deadlineAt: string | null;
+  serverNow: string;
   scores: number[];
   letters: string[];
   states: CellState[];

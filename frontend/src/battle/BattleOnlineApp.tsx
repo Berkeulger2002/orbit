@@ -4,7 +4,10 @@ import { withSession } from '../game/gameFlow.ts';
 import type { Session } from '../api.ts';
 import { battleMove, battleSocketUrl, cancelBattleSearch, currentBattle,
   searchBattle, type BattleView } from './battleApi.ts';
+import { remainingBattleSeconds } from './battleClock.ts';
 import './battle.css';
+
+type ReceivedBattleView = BattleView & { receivedAt: number };
 
 function newMoveId(): string {
   if (crypto.randomUUID) return crypto.randomUUID();
@@ -17,20 +20,22 @@ function newMoveId(): string {
 
 export default function BattleOnlineApp() {
   const [session, setSession] = useState<Session | null>(null);
-  const [match, setMatch] = useState<BattleView | null>(null);
+  const [match, setMatch] = useState<ReceivedBattleView | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [clock, setClock] = useState(Date.now());
 
   const accept = useCallback((view: BattleView | null) => {
+    const received = view && { ...view, receivedAt: Date.now() };
     setMatch(previous => {
       if (!view) return previous;
-      if (!previous) return view;
+      if (!previous) return received;
       if (view.matchId === previous.matchId) {
-        return view.version >= previous.version ? view : previous;
+        return view.version >= previous.version ? received : previous;
       }
-      return Date.parse(view.createdAt) > Date.parse(previous.createdAt) ? view : previous;
+      return Date.parse(view.createdAt) > Date.parse(previous.createdAt)
+        ? received : previous;
     });
   }, []);
 
@@ -110,7 +115,7 @@ export default function BattleOnlineApp() {
 
   async function onCell(id: number) {
     if (!session || !match || busy || match.status !== 'ACTIVE'
-      || match.turnSeat !== match.yourSeat || remaining <= 0) return;
+      || match.turnSeat !== match.yourSeat) return;
     if (selected === null) { setSelected(id); return; }
     if (selected === id) { setSelected(null); return; }
     setSelected(null);
@@ -127,10 +132,10 @@ export default function BattleOnlineApp() {
     } finally { setBusy(false); }
   }
 
-  const remaining = match?.deadlineAt
-    ? Math.max(0, Math.ceil((Date.parse(match.deadlineAt) - clock) / 1000)) : 0;
+  const remaining = match ? remainingBattleSeconds(match.deadlineAt,
+    match.serverNow, match.receivedAt, clock) : 0;
   const playing = match?.status === 'ACTIVE';
-  const yourTurn = playing && match.turnSeat === match.yourSeat && remaining > 0;
+  const yourTurn = playing && match.turnSeat === match.yourSeat;
   const award = match?.lastAward;
   const winner = match?.winnerSeat;
 
