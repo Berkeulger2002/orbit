@@ -24,8 +24,8 @@ def shape_key(points):
 
 def parse_excluded_shapes(raw):
     shapes = json.loads(raw)
-    if not isinstance(shapes, list) or len(shapes) > 3:
-        raise ValueError("Dışlanan şekiller en fazla üç tahta içermeli")
+    if not isinstance(shapes, list) or len(shapes) > 12:
+        raise ValueError("Dışlanan şekiller en fazla on iki tahta içermeli")
     for shape in shapes:
         if (not isinstance(shape, list) or not 15 <= len(shape) <= 20
                 or any(not isinstance(point, list) or len(point) != 2

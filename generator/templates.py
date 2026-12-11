@@ -204,6 +204,35 @@ def templates():
                 if shape_valid(slots):
                     result.append(("comb", 6, 8, slots))
 
+    # Beş kelimelik köprü: iki dikey ayak ve üç yatay bağlantı.
+    for width in (4, 5):
+        for height in (5, 6):
+            for middle_y in range(2, height - 2):
+                slots = [
+                    ("V", [(0, y) for y in range(height)]),
+                    ("V", [(width - 1, y) for y in range(height)]),
+                    ("H", [(x, 0) for x in range(width)]),
+                    ("H", [(x, middle_y) for x in range(width)]),
+                    ("H", [(x, height - 1) for x in range(width)]),
+                ]
+                if shape_valid(slots):
+                    result.append(("bridge", width, height, slots))
+
+    # Kısa orta bağlantı, köprüye farklı bir siluet verir.
+    for width, height in ((5, 5), (5, 6), (6, 5)):
+        for middle_y in range(2, height - 2):
+            for right in (False, True):
+                start_x = width - 3 if right else 0
+                slots = [
+                    ("V", [(0, y) for y in range(height)]),
+                    ("V", [(width - 1, y) for y in range(height)]),
+                    ("H", [(x, 0) for x in range(width)]),
+                    ("H", [(start_x + x, middle_y) for x in range(3)]),
+                    ("H", [(x, height - 1) for x in range(width)]),
+                ]
+                if shape_valid(slots):
+                    result.append(("bridge", width, height, slots))
+
     return result
 
 

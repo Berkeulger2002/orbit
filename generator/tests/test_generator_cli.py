@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 
 from generator import cli as engine
 from generator.cli import (check_candidate, generate_days, mongo_snapshot,
-                           push_staging, shape_key, source_for_day)
+                           parse_excluded_shapes, push_staging, shape_key, source_for_day)
 
 
 def brute_force_par(start, target):
@@ -53,7 +53,7 @@ class GeneratorCliTest(unittest.TestCase):
                 self.assertEqual(day.isoformat(), level["date"])
                 self.assertEqual(5, len(level["words"]))
                 self.assertEqual(5, level["budget"] - level["par"])
-                self.assertEqual("mixed-v5", level["generation"]["generatorVersion"])
+                self.assertEqual("mixed-v6", level["generation"]["generatorVersion"])
                 self.assertEqual(level["generation"]["words"], check_candidate(level))
 
             # Üretim zamanı değişebilir; aynı kaynak aynı tahtaları ve başlangıçları verir.
@@ -136,8 +136,8 @@ class GeneratorCliTest(unittest.TestCase):
                 shapes = [tuple((cell["x"], cell["y"]) for cell in level["cells"])
                           for level in levels]
                 self.assertEqual(3, len(set(shapes)))
-                self.assertGreaterEqual(sum(level["templateId"].startswith("freeform-")
-                                            for level in levels), 2)
+                self.assertEqual(3, len({level["templateId"].split("-")[0]
+                                         for level in levels}))
                 for level in levels:
                     check_candidate(level)
                 batches.append([(level["templateId"], shape)
@@ -147,23 +147,24 @@ class GeneratorCliTest(unittest.TestCase):
 
     def test_next_batch_excludes_previous_shapes(self):
         day = date(2026, 12, 5)
+        history = []
         with tempfile.TemporaryDirectory() as directory:
-            first_output = Path(directory) / "first"
-            first_files = generate_days(day, 1, self.snapshot, first_output, "first")
-            first = [json.loads((first_output / name).read_text(encoding="utf-8"))
-                     for name in first_files]
-            previous = [[[cell["x"], cell["y"]] for cell in level["cells"]]
-                        for level in first]
-            second_output = Path(directory) / "second"
-            second_files = generate_days(day, 1, self.snapshot, second_output,
-                                         "second", previous)
-            second = [json.loads((second_output / name).read_text(encoding="utf-8"))
-                      for name in second_files]
-        first_shapes = {shape_key(shape) for shape in previous}
-        second_shapes = [shape_key((cell["x"], cell["y"]) for cell in level["cells"])
-                         for level in second]
-        self.assertEqual(3, len(set(second_shapes)))
-        self.assertTrue(first_shapes.isdisjoint(second_shapes))
+            for index in range(5):
+                output = Path(directory) / str(index)
+                files = generate_days(day, 1, self.snapshot, output,
+                                      f"press-{index}", history)
+                levels = [json.loads((output / name).read_text(encoding="utf-8"))
+                          for name in files]
+                current = [[[cell["x"], cell["y"]] for cell in level["cells"]]
+                           for level in levels]
+                current_keys = [shape_key(shape) for shape in current]
+                self.assertEqual(3, len(set(current_keys)))
+                self.assertTrue({shape_key(shape) for shape in history}
+                                .isdisjoint(current_keys))
+                history = (history + current)[-12:]
+        self.assertEqual(12, len(parse_excluded_shapes(json.dumps(history))))
+        with self.assertRaisesRegex(ValueError, "on iki"):
+            parse_excluded_shapes(json.dumps(history + [history[0]]))
         self.assertEqual(shape_key(((0, 0), (1, 0), (1, 1))),
                          shape_key(((0, 0), (0, 1), (1, 0))))
 

@@ -51,7 +51,7 @@ class GenerationWordsTest(unittest.TestCase):
         tiers = {word: 1 for words in available.values() for word in words}
         metadata = {
             "wordListVersion": "words-test", "seed": 42,
-            "method": "shuffle", "generatorVersion": "mixed-v4",
+            "method": "shuffle", "generatorVersion": "mixed-v6",
             "recentWordsExcluded": 1,
             "generatedAt": "2026-12-03T00:00:00Z",
         }

@@ -52,7 +52,7 @@ def generate(seed, method="shuffle", family="auto", word_count=None,
             "Yöntem shuffle, cycles veya target olmalı."
         )
 
-    if family not in ("auto", "freeform", "handmade", "comb", "steps"):
+    if family not in ("auto", "freeform", "handmade", "comb", "steps", "bridge"):
         raise ValueError("Geçersiz tahta biçimi.")
     if word_count is None:
         word_count = len(lengths) if lengths is not None else 5
@@ -118,7 +118,7 @@ def generate(seed, method="shuffle", family="auto", word_count=None,
     offset = seed % len(order)
     order = order[offset:] + order[:offset]
     if requested_family == "auto":
-        families = ("comb", "steps")
+        families = ("comb", "steps", "bridge")
         preferred = families[seed % len(families)]
         order.sort(key=lambda index: available_templates[index][1][0] != preferred)
 
@@ -173,6 +173,8 @@ def generate_days(first_day, days, snapshot, output, variation="", excluded_shap
         seen_boards = set()
         seen_shapes = {shape_key(shape) for shape in excluded_shapes}
         daily = []
+        families = ["freeform", "comb", "steps", "bridge"]
+        random.Random(derived_seed(f"{day}:{variation}", "candidate-families")).shuffle(families)
         for candidate_number in range(1, 4):
             for attempt in range(200):
                 seed_input = (f"{day}:{variation}:{candidate_number}:{attempt}"
@@ -180,13 +182,11 @@ def generate_days(first_day, days, snapshot, output, variation="", excluded_shap
                 seed = int.from_bytes(hashlib.sha256(
                     seed_input.encode()).digest()[:4], "big") % 1_000_001
                 metadata = {"wordListVersion": version, "seed": seed,
-                            "method": "target", "generatorVersion": "mixed-v5",
+                            "method": "target", "generatorVersion": "mixed-v6",
                             "recentWordsExcluded": excluded_count,
                             "generatedAt": datetime.now(timezone.utc).isoformat()}
                 try:
-                    family = ("freeform" if candidate_number != 2 and attempt < 40
-                              else "handmade")
-                    level = generate(seed, method="target", family=family,
+                    level = generate(seed, method="target", family=families[candidate_number - 1],
                                             word_count=5,
                                             min_length=3, max_length=6,
                                             min_par=8, max_par=11, extra_moves=5,
