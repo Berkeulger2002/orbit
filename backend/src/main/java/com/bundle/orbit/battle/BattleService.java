@@ -180,7 +180,7 @@ public class BattleService {
             BattleMatch created = mongo.insert(new BattleMatch(
                     UUID.randomUUID().toString(), List.of(userId), "WAITING", true,
                     null, null, null, List.of(), List.of(0, 0), 0, 0, 0,
-                    now, null, null, null, null));
+                    now, null, null, List.of(), null, null));
             events.changed(created.players());
             return view(created, userId);
         } catch (org.springframework.dao.DuplicateKeyException | com.mongodb.DuplicateKeyException exception) {
@@ -213,7 +213,7 @@ public class BattleService {
             throw badRequest("Geçerli bir moveId gerekli.");
         }
         BattleMatch match = requirePlayer(matchId, userId);
-        if (moveId.equals(match.lastMoveId())) return view(match, userId);
+        if (alreadyUsed(match, moveId)) return view(match, userId);
         match = advanceExpired(match);
         if (match.version() != expectedVersion) throw conflict("Eski oyun durumu. Yenile.");
         if (!"ACTIVE".equals(match.status())) throw conflict("Maç aktif değil.");
@@ -242,6 +242,7 @@ public class BattleService {
                 .and("deadlineAt").gt(now));
         Update update = new Update().set("letters", letters).set("scores", scores)
                 .set("lastAward", award).set("lastMoveId", moveId)
+                .addToSet("usedMoveIds", moveId)
                 .set("turnsPlayed", turnsPlayed)
                 .set("turnSeat", 1 - seat)
                 .set("deadlineAt", finished ? null : now.plusSeconds(settings.turnSeconds()))
@@ -253,11 +254,16 @@ public class BattleService {
                 FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
         if (saved == null) {
             BattleMatch latest = requirePlayer(matchId, userId);
-            if (moveId.equals(latest.lastMoveId())) return view(latest, userId);
+            if (alreadyUsed(latest, moveId)) return view(latest, userId);
             throw conflict("Hamle yarışa girdi veya süre doldu. Yenile.");
         }
         events.changed(saved.players());
         return view(saved, userId);
+    }
+
+    private boolean alreadyUsed(BattleMatch match, String moveId) {
+        return moveId.equals(match.lastMoveId())
+                || match.usedMoveIds() != null && match.usedMoveIds().contains(moveId);
     }
 
     public void cancelWaiting(String userId) {

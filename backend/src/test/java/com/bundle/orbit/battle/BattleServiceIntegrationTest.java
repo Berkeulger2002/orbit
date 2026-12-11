@@ -185,7 +185,7 @@ class BattleServiceIntegrationTest {
         BattleMatch bobWaiting = mongo.insert(new BattleMatch(
                 UUID.randomUUID().toString(), List.of(bob), "WAITING", true,
                 null, null, null, List.of(), List.of(0, 0), 0, 0, 0,
-                aliceWaiting.createdAt().plusMillis(1), null, null, null, null));
+                aliceWaiting.createdAt().plusMillis(1), null, null, List.of(), null, null));
 
         BattleView bobJoined = battle.current(bob);
 
@@ -195,6 +195,45 @@ class BattleServiceIntegrationTest {
         assertEquals(2, mongo.count(Query.query(Criteria.where("matchId")
                 .is(bobJoined.matchId())), BattlePlayerHistory.class));
         assertEquals("CANCELLED", mongo.findById(bobWaiting.id(), BattleMatch.class).status());
+    }
+
+    @Test
+    void aMoveIdCannotBeReusedAfterAnotherPlayersTurn() {
+        String alice = UUID.randomUUID().toString();
+        String bob = UUID.randomUUID().toString();
+        battle.join(alice);
+        BattleView started = battle.join(bob);
+        BattleMatch stored = mongo.findById(started.matchId(), BattleMatch.class);
+        String actor = started.turnSeat() == started.yourSeat() ? bob : alice;
+        String opponent = actor.equals(alice) ? bob : alice;
+        int[] firstSwap = legalSwap(stored, started.letters(), true);
+        String originalId = UUID.randomUUID().toString();
+
+        BattleView first = battle.move(actor, started.matchId(), originalId,
+                started.version(), firstSwap[0], firstSwap[1]);
+        int[] secondSwap = legalSwap(stored, first.letters(), false);
+        BattleView second = battle.move(opponent, first.matchId(), UUID.randomUUID().toString(),
+                first.version(), secondSwap[0], secondSwap[1]);
+        BattleView replay = battle.move(actor, second.matchId(), originalId,
+                second.version(), firstSwap[0], firstSwap[1]);
+
+        assertEquals(second.version(), replay.version());
+        assertEquals(second.turnsPlayed(), replay.turnsPlayed());
+        assertEquals(second.scores(), replay.scores());
+        assertEquals(second.letters(), replay.letters());
+    }
+
+    private int[] legalSwap(BattleMatch match, List<String> letters, boolean leaveUnsolved) {
+        for (int from = 0; from < letters.size(); from++) {
+            for (int to = from + 1; to < letters.size(); to++) {
+                if (GameRules.canSwap(match.level(), letters, from, to)
+                        && (!leaveUnsolved || !BattleRules.solved(match.level(),
+                                GameRules.applySwap(letters, from, to)))) {
+                    return new int[] {from, to};
+                }
+            }
+        }
+        throw new AssertionError("Test tahtasında yasal takas bulunamadı.");
     }
 
     @Test

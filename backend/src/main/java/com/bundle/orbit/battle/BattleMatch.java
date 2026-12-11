@@ -23,6 +23,7 @@ public record BattleMatch(
         Instant createdAt,
         Instant deadlineAt,
         String lastMoveId,
+        List<String> usedMoveIds,
         BattleRules.Award lastAward,
         Integer winnerSeat
 ) {
