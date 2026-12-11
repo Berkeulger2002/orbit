@@ -1,5 +1,5 @@
 import type * as React from 'react';
-import { computeStates, type Level } from '../game.ts';
+import { computeStates, type CellState, type Level } from '../game.ts';
 import type { WordWave } from '../gameFlow.ts';
 
 export default function Board({
@@ -10,16 +10,18 @@ export default function Board({
                  reveal = false,
                  wave = null,
                  guideCells,
+                 serverStates,
                }: {
-  level: Level;
+  level: Level | (Pick<Level, 'cols' | 'rows' | 'cells' | 'words'> & { solution?: never });
   letters: string[];
   selected: number | null;
   onCell?: (id: number) => void;
   reveal?: boolean;
   wave?: WordWave | null;
   guideCells?: readonly number[];
+  serverStates?: CellState[];
 }) {
-  const states = computeStates(level, letters);
+  const states = serverStates ?? computeStates(level as Level, letters);
   const occupied = new Set(
       level.cells.map(cell => `${cell.x}:${cell.y}`)
   );

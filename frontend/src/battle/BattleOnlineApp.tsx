@@ -1,0 +1,196 @@
+import { useCallback, useEffect, useState } from 'react';
+import Board from '../game/components/Board.tsx';
+import { withSession } from '../game/gameFlow.ts';
+import type { Session } from '../api.ts';
+import { battleMove, battleSocketUrl, cancelBattleSearch, currentBattle,
+  searchBattle, type BattleView } from './battleApi.ts';
+import './battle.css';
+
+function newMoveId(): string {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export default function BattleOnlineApp() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [match, setMatch] = useState<BattleView | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [clock, setClock] = useState(Date.now());
+
+  const accept = useCallback((view: BattleView | null) => {
+    setMatch(previous => !view || !previous || view.matchId !== previous.matchId
+      || view.version >= previous.version ? view : previous);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      const result = await withSession(currentBattle);
+      setSession(result.session);
+      accept(result.value);
+      setError('');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Maç durumu alınamadı.');
+    }
+  }, [accept]);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { setSelected(null); }, [match?.matchId, match?.version]);
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 200);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    let stopped = false;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: number | undefined;
+    let retries = 0;
+    const connect = () => {
+      if (stopped) return;
+      socket = new WebSocket(battleSocketUrl());
+      socket.onopen = () => {
+        retries = 0;
+        socket?.send(JSON.stringify({ type: 'AUTH', token: session.token }));
+      };
+      socket.onmessage = () => { void refresh(); };
+      socket.onclose = () => {
+        if (!stopped) {
+          retries = Math.min(retries + 1, 5);
+          reconnectTimer = window.setTimeout(connect, 500 * 2 ** retries);
+        }
+      };
+    };
+    connect();
+    // A missed WebSocket event or a server restart is recovered by this read.
+    const poll = window.setInterval(() => { void refresh(); }, 3000);
+    return () => {
+      stopped = true;
+      window.clearInterval(poll);
+      window.clearTimeout(reconnectTimer);
+      socket?.close();
+    };
+  }, [session?.token, refresh]);
+
+  async function search() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await withSession(searchBattle);
+      setSession(result.session);
+      accept(result.value);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Rakip araması başlatılamadı.');
+    } finally { setBusy(false); }
+  }
+
+  async function cancel() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await withSession(cancelBattleSearch);
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Arama iptal edilemedi.');
+    } finally { setBusy(false); }
+  }
+
+  async function onCell(id: number) {
+    if (!session || !match || busy || match.status !== 'ACTIVE'
+      || match.turnSeat !== match.yourSeat || remaining <= 0) return;
+    if (selected === null) { setSelected(id); return; }
+    if (selected === id) { setSelected(null); return; }
+    setSelected(null);
+    setBusy(true);
+    try {
+      const result = await withSession(ready => battleMove(
+        ready, match, selected, id, newMoveId()));
+      setSession(result.session);
+      accept(result.value);
+      setError('');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Hamle gönderilemedi.');
+      await refresh();
+    } finally { setBusy(false); }
+  }
+
+  const remaining = match?.deadlineAt
+    ? Math.max(0, Math.ceil((Date.parse(match.deadlineAt) - clock) / 1000)) : 0;
+  const playing = match?.status === 'ACTIVE';
+  const yourTurn = playing && match.turnSeat === match.yourSeat && remaining > 0;
+  const award = match?.lastAward;
+  const winner = match?.winnerSeat;
+
+  return <div className="app-shell print-game battle-local battle-online">
+    <div className="paper-texture" aria-hidden="true" />
+    <header className="topbar battle-topbar">
+      <a className="brand" href="/" aria-label="Tek oyunculu Orbit'e dön">
+        orbit<span className="brand-period">.</span>
+      </a>
+      <div className="battle-header-actions"><span className="battle-local-badge">Battle</span>
+        <a href="/">Tek oyunculu oyuna dön ↗</a></div>
+    </header>
+    <main className="battle-layout">
+      <div className="battle-heading">
+        <span>İKİ OYUNCULU / ÇEVRİMİÇİ</span>
+        <h1>Orbit Battle</h1>
+        <p>Rakip bul, ortak tahtada sırayla birer takas yap.</p>
+      </div>
+
+      {match?.board && <section className="battle-board-panel" aria-label="Ortak oyun tahtası">
+        <Board level={match.board} letters={match.letters} serverStates={match.states}
+          selected={selected} onCell={yourTurn && !busy ? id => void onCell(id) : undefined} />
+      </section>}
+
+      <aside className="battle-sidebar battle-online-sidebar" aria-label="Maç durumu">
+        {!match || match.status === 'CANCELLED' ? <div className="battle-lobby">
+          <h2>Rakibini bul</h2>
+          <p>Başka bir cihazdan Battle açan oyuncuyla eşleşeceksin.</p>
+          <button type="button" className="primary-button" disabled={busy}
+            onClick={() => void search()}>Rakip ara</button>
+        </div> : match.status === 'WAITING' ? <div className="battle-lobby">
+          <h2>Rakip aranıyor…</h2>
+          <p>İkinci oyuncu bağlanınca maç otomatik başlayacak.</p>
+          <button type="button" disabled={busy} onClick={() => void cancel()}>Aramayı iptal et</button>
+        </div> : <>
+          <div className="battle-scores">
+            {match.scores.map((score, seat) => <div key={seat}
+              className={`battle-score ${playing && match.turnSeat === seat
+                ? 'battle-score--active' : ''}`}>
+              <span>{seat === match.yourSeat ? 'Sen' : 'Rakip'}</span>
+              <strong>{score}</strong>
+              {playing && match.turnSeat === seat && <small>{yourTurn && seat === match.yourSeat
+                ? 'Sıra sende' : 'Sıra rakipte'}</small>}
+            </div>)}
+          </div>
+          {award && <div className="battle-award" key={match.version} aria-live="polite">
+            <strong>{award.timeout ? 'Süre doldu' : `+${award.points} puan`}</strong>
+            <span>{award.seat === match.yourSeat ? 'Sen' : 'Rakip'} · {award.letters} yeni doğru harf
+              {' · '}{award.words} tamamlanan kelime</span>
+          </div>}
+          <div className="battle-turns"><span>Hamle</span>
+            <strong>{match.turnsPlayed} / {match.maxTurns}</strong></div>
+          {playing && <div className="battle-clock" aria-live="off">
+            <span>{yourTurn ? 'Senin süren' : 'Rakibin süresi'}</span>
+            <strong>{remaining}</strong>
+          </div>}
+          {match.status === 'FINISHED' && <div className="battle-result" role="status">
+            <h2>{winner === -1 ? 'Berabere!' : winner === match.yourSeat
+              ? 'Kazandın!' : 'Rakip kazandı'}</h2>
+            <button type="button" className="primary-button" disabled={busy}
+              onClick={() => void search()}>Yeniden rakip ara</button>
+          </div>}
+        </>}
+        {error && <p className="battle-error" role="alert">{error}</p>}
+        <p className="battle-prototype-note">Deneme sürümü. Aynı maç iki cihazda sunucu üzerinden oynanır.</p>
+      </aside>
+    </main>
+  </div>;
+}

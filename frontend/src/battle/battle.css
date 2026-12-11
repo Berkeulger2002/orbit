@@ -28,3 +28,13 @@
 @keyframes battle-award-pop{from{opacity:0;transform:translateY(10px) scale(.95)}to{opacity:1;transform:translateY(0) scale(1)}}
 @media(max-width:900px){.battle-layout{grid-template-columns:1fr}.battle-heading{grid-column:1}.battle-sidebar{max-width:600px;width:100%;margin:0 auto}.battle-board-panel{padding:10px}}
 @media(max-width:600px){.battle-local{padding:6px}.battle-layout{gap:12px;padding:12px}.battle-header-actions{gap:8px}.battle-header-actions a{font-size:.78rem}.battle-local-badge{display:none}.battle-heading p{font-size:.85rem}.battle-local .board{--tile:min(64px,calc((100cqw - 12px)/var(--cols) - 4px));gap:4px}.battle-score{min-height:105px;padding:12px}.battle-score strong{font-size:2.4rem}.battle-sidebar{gap:12px}}
+.battle-online .battle-lobby{padding:24px;border:2px solid #b6d0cf;border-radius:10px;background:#fffefa;text-align:center}
+.battle-lobby h2{margin:0 0 9px}.battle-lobby p{color:#456a72;line-height:1.45}
+.battle-lobby button{margin-top:10px;min-height:48px;padding:10px 18px;border:1px solid #0e6472;border-radius:7px;cursor:pointer;font-weight:700}
+.battle-online .battle-lobby .primary-button{color:white;background:#176578}
+.battle-lobby button:disabled{cursor:wait;opacity:.6}
+.battle-clock{display:flex;align-items:center;justify-content:space-between;border:2px solid #ceaa69;border-radius:8px;padding:10px 14px;background:#fff8e9}
+.battle-clock strong{font:700 2.2rem Georgia,serif;color:#a14f35}
+.battle-error{margin:0;color:#ab3f2e;font-weight:700;line-height:1.4}
+.battle-online:not(:has(.battle-board-panel)) .battle-layout{grid-template-columns:1fr;max-width:700px}
+.battle-online:not(:has(.battle-board-panel)) .battle-sidebar{max-width:100%;width:100%}

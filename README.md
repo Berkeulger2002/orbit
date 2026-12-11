@@ -120,7 +120,28 @@ oyuncuya geçer. Yeni doğru harf 2 puan, yeni tamamlanan kelime 10 ek puan
 kazandırır. Bulmaca çözülünce veya 18 hamle dolunca yüksek puan kazanır.
 **Yeniden oyna** başlangıç sırasını değiştirir. Bu ekran yalnız geliştirme
 sunucusunda açılır; yerel örnek tahtası ve çözümü üretim paketine eklenmez.
-Henüz veritabanı kaydı, çevrimiçi eşleşme veya tur saati yoktur.
+Bu aynı cihaz prototipinde veritabanı kaydı, çevrimiçi eşleşme veya tur saati yoktur.
+
+## İki cihazda Orbit Battle denemesi
+
+Çevrimiçi Battle, singleplayer'dan ayrı `/battle` ekranındadır. Şimdilik
+yalnız yerel deneme amaçlıdır ve varsayılan olarak kapalıdır. Önce MongoDB'yi
+ve backend'i başlatın; backend terminalinde `ORBIT_BATTLE_ENABLED=true` ayarlayın.
+Frontend için `frontend/.env.local` içinde
+`VITE_ORBIT_BATTLE_ENABLED=true` ve `VITE_ORBIT_API_BASE_URL=http://SUNUCU_IP:8082`
+tanımlayın. Backend'deki `ORBIT_ALLOWED_ORIGINS` değerine de
+`http://SUNUCU_IP:5173` adresini ekleyin. Ardından `cd frontend && npm run dev`
+çalıştırıp iki farklı cihazdan aynı ağdaki `http://SUNUCU_IP:5173/battle`
+adresini açın. İki oyuncu da **Rakip ara** düğmesine basar. Aynı tarayıcıdaki
+iki normal sekme aynı misafir oturumunu kullandığından eşleşmez; iki ayrı
+cihaz, tarayıcı profili veya gizli pencere kullanın.
+
+Sunucu 10 saniyelik turu, tek takası ve puanı yönetir. WebSocket değişikliği
+anında bildirir; bağlantı kesilirse ekran 3 saniyede bir durumu yeniler ve
+aynı oturumla maça döner. `battle-matches` koleksiyonunda bekleyen ve aktif
+maçlar tutulur. Deneme sürümü yalnız bir örnek Battle tahtası kullanır;
+oyuncu geçmişi ve çok sunuculu WebSocket dağıtımı henüz eklenmedi. Staging'de
+açmadan önce doğrulanmış çoklu bölüm havuzu ve tekrar engelleme gerekir.
 
 ## Panel akışı
 
