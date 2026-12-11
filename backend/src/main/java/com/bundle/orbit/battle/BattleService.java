@@ -64,11 +64,37 @@ public class BattleService {
 
     public BattleView current(String userId) {
         BattleMatch match = openFor(userId);
+        if (match != null && "WAITING".equals(match.status())
+                && hasCompatibleEarlierWaiting(match)) {
+            if (cancelWaiting(match)) return join(userId);
+            match = openFor(userId);
+        }
         if (match == null) {
             match = mongo.findOne(Query.query(Criteria.where("players").is(userId))
                     .with(Sort.by(Sort.Direction.DESC, "createdAt")), BattleMatch.class);
         }
         return match == null ? null : view(advanceExpired(match), userId);
+    }
+
+    private boolean hasCompatibleEarlierWaiting(BattleMatch own) {
+        Query waiting = Query.query(Criteria.where("status").is("WAITING")
+                .and("open").is(true)
+                .and("createdAt").gt(Instant.now().minus(WAIT_LIMIT)))
+                .with(Sort.by(Sort.Direction.ASC, "createdAt")
+                        .and(Sort.by(Sort.Direction.ASC, "_id"))).limit(100);
+        for (BattleMatch candidate : mongo.find(waiting, BattleMatch.class)) {
+            int order = candidate.createdAt().compareTo(own.createdAt());
+            if (order > 0 || (order == 0 && candidate.id().compareTo(own.id()) >= 0)) {
+                break;
+            }
+            try {
+                chooseLevel(List.of(own.players().get(0), candidate.players().get(0)));
+                return true;
+            } catch (NoFreshLevelException ignored) {
+                // Keep waiting until a player with a shared fresh puzzle arrives.
+            }
+        }
+        return false;
     }
 
     public BattleView join(String userId) {
@@ -96,7 +122,7 @@ public class BattleService {
         BattleMatch existing = openFor(userId);
         if (existing != null && "WAITING".equals(existing.status())
                 && existing.createdAt().isBefore(Instant.now().minus(WAIT_LIMIT))) {
-            cancelWaiting(userId);
+            cancelWaiting(existing);
             existing = openFor(userId);
         }
         if (existing != null) return view(advanceExpired(existing), userId);
@@ -236,13 +262,18 @@ public class BattleService {
 
     public void cancelWaiting(String userId) {
         BattleMatch waiting = openFor(userId);
-        if (waiting == null || !"WAITING".equals(waiting.status())) return;
+        if (waiting != null && "WAITING".equals(waiting.status())) cancelWaiting(waiting);
+    }
+
+    private boolean cancelWaiting(BattleMatch waiting) {
         BattleMatch saved = mongo.findAndModify(Query.query(Criteria.where("_id").is(waiting.id())
-                        .and("status").is("WAITING").and("version").is(waiting.version())),
+                        .and("status").is("WAITING").and("open").is(true)
+                        .and("version").is(waiting.version())),
                 new Update().set("status", "CANCELLED").set("open", false)
                         .inc("version", 1),
                 FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
         if (saved != null) events.changed(saved.players());
+        return saved != null;
     }
 
     @Scheduled(fixedDelay = 1000)
@@ -252,7 +283,7 @@ public class BattleService {
         for (BattleMatch match : expired) advanceExpired(match);
         List<BattleMatch> waiting = mongo.find(Query.query(Criteria.where("status").is("WAITING")
                 .and("createdAt").lte(Instant.now().minus(WAIT_LIMIT))).limit(100), BattleMatch.class);
-        for (BattleMatch match : waiting) cancelWaiting(match.players().get(0));
+        for (BattleMatch match : waiting) cancelWaiting(match);
     }
 
     private BattleMatch advanceExpired(BattleMatch match) {

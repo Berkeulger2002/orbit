@@ -168,11 +168,33 @@ class BattleServiceIntegrationTest {
         String aliceWaiting = battle.join(alice).matchId();
         BattleView bobWaiting = battle.join(bob);
         assertEquals("WAITING", bobWaiting.status());
+        assertEquals(bobWaiting.matchId(), battle.current(bob).matchId());
+        assertEquals("WAITING", battle.current(bob).status());
         assertFalse(aliceWaiting.equals(bobWaiting.matchId()));
         BattleView charlieMatch = battle.join(charlie);
         assertEquals("ACTIVE", charlieMatch.status());
         assertEquals(aliceWaiting, charlieMatch.matchId());
         assertEquals("WAITING", battle.current(bob).status());
+    }
+
+    @Test
+    void separateWaitingSearchesConvergeOnTheNextStatusRead() {
+        String alice = UUID.randomUUID().toString();
+        String bob = UUID.randomUUID().toString();
+        BattleView aliceWaiting = battle.join(alice);
+        BattleMatch bobWaiting = mongo.insert(new BattleMatch(
+                UUID.randomUUID().toString(), List.of(bob), "WAITING", true,
+                null, null, null, List.of(), List.of(0, 0), 0, 0, 0,
+                aliceWaiting.createdAt().plusMillis(1), null, null, null, null));
+
+        BattleView bobJoined = battle.current(bob);
+
+        assertEquals("ACTIVE", bobJoined.status());
+        assertEquals(aliceWaiting.matchId(), bobJoined.matchId());
+        assertEquals(bobJoined.matchId(), battle.current(alice).matchId());
+        assertEquals(2, mongo.count(Query.query(Criteria.where("matchId")
+                .is(bobJoined.matchId())), BattlePlayerHistory.class));
+        assertEquals("CANCELLED", mongo.findById(bobWaiting.id(), BattleMatch.class).status());
     }
 
     @Test
@@ -223,5 +245,33 @@ class BattleServiceIntegrationTest {
             assertEquals(2, mongo.count(Query.query(Criteria.where("matchId").is(firstId)),
                     BattlePlayerHistory.class));
         }
+    }
+
+    @Test
+    void concurrentSearchesFromAnEmptyQueueFindEachOther() throws Exception {
+        String alice = UUID.randomUUID().toString();
+        String bob = UUID.randomUUID().toString();
+        CountDownLatch gate = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                gate.await();
+                return battle.join(alice);
+            });
+            var second = executor.submit(() -> {
+                gate.await();
+                return battle.join(bob);
+            });
+            gate.countDown();
+            first.get(10, TimeUnit.SECONDS);
+            second.get(10, TimeUnit.SECONDS);
+        }
+
+        battle.current(alice);
+        battle.current(bob);
+        BattleView forAlice = battle.current(alice);
+        BattleView forBob = battle.current(bob);
+        assertEquals("ACTIVE", forAlice.status());
+        assertEquals(forAlice.matchId(), forBob.matchId());
+        assertEquals(forAlice.letters(), forBob.letters());
     }
 }
