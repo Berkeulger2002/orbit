@@ -1,0 +1,43 @@
+services:
+  mongo:
+    image: mongo:7.0
+    network_mode: host
+    command:
+      - mongod
+      - --replSet
+      - rsOrbit
+      - --bind_ip
+      - 127.0.0.1
+      - --wiredTigerCacheSizeGB
+      - "0.25"
+    volumes:
+      - mongo_data:/data/db
+    restart: unless-stopped
+
+  api:
+    image: orbit-backend:demo
+    network_mode: host
+    env_file: runtime.env
+    environment:
+      SPRING_PROFILES_ACTIVE: staging
+      SERVER_ADDRESS: 127.0.0.1
+      PORT: "8082"
+      JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1 -Xms64m -Xmx256m
+    restart: unless-stopped
+
+  web:
+    image: caddy:2-alpine
+    network_mode: host
+    environment:
+      ORBIT_PUBLIC_HOST: 135-181-46-47.sslip.io
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./dist:/srv:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  mongo_data:
+  caddy_data:
+  caddy_config:
