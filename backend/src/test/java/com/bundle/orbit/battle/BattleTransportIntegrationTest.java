@@ -1,0 +1,190 @@
+package com.bundle.orbit.battle;
+
+import com.bundle.orbit.game.GameRules;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
+import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {"orbit.battle.enabled=true", "ORBIT_ALLOW_GUESTS=true",
+                "ORBIT_ALLOWED_ORIGINS=http://localhost:5173"})
+class BattleTransportIntegrationTest {
+    private static final String DATABASE = "orbit_battle_transport_"
+            + UUID.randomUUID().toString().replace("-", "");
+
+    @DynamicPropertySource
+    static void mongo(DynamicPropertyRegistry registry) {
+        registry.add("spring.mongodb.uri", () ->
+                "mongodb://127.0.0.1:27019/" + DATABASE
+                        + "?replicaSet=rsOrbit&directConnection=true");
+    }
+
+    @Value("${local.server.port}") int port;
+    @Autowired MongoTemplate mongo;
+    @Autowired ObjectMapper json;
+
+    private final HttpClient client = HttpClient.newHttpClient();
+
+    @AfterEach
+    void cleanIsolatedDatabase() {
+        mongo.getDb().drop();
+    }
+
+    @Test
+    void twoIndependentClientsReceiveTheSameMatchMoveAndReconnect() throws Exception {
+        String alice = request("POST", "/api/auth/guest", null, null)
+                .body().path("token").asText();
+        String bob = request("POST", "/api/auth/guest", null, null)
+                .body().path("token").asText();
+        assertFalse(alice.equals(bob));
+        SocketClient aliceSocket = connect(alice);
+        SocketClient bobSocket = connect(bob);
+        try {
+            assertEquals("READY", json.readTree(aliceSocket.events().next()).path("type").asText());
+            assertEquals("READY", json.readTree(bobSocket.events().next()).path("type").asText());
+
+            Reply waiting = request("POST", "/api/battle/search", alice, null);
+            assertEquals(200, waiting.status());
+            assertEquals("WAITING", waiting.body().path("status").asText());
+            assertEquals("CHANGED", json.readTree(aliceSocket.events().next()).path("type").asText());
+
+            Reply matched = request("POST", "/api/battle/search", bob, null);
+            assertEquals(200, matched.status());
+            assertEquals("ACTIVE", matched.body().path("status").asText());
+            assertEquals("CHANGED", json.readTree(aliceSocket.events().next()).path("type").asText());
+            assertEquals("CHANGED", json.readTree(bobSocket.events().next()).path("type").asText());
+
+            JsonNode aliceView = request("GET", "/api/battle/current", alice, null).body();
+            JsonNode bobView = request("GET", "/api/battle/current", bob, null).body();
+            assertEquals(aliceView.path("matchId").asText(), bobView.path("matchId").asText());
+            assertEquals(aliceView.path("letters"), bobView.path("letters"));
+            assertEquals(aliceView.path("states"), bobView.path("states"));
+            assertFalse(aliceView.path("serverNow").asText().isBlank());
+
+            String matchId = aliceView.path("matchId").asText();
+            BattleMatch match = mongo.findById(matchId, BattleMatch.class);
+            assertNotNull(match);
+            int[] swap = legalSwap(match);
+            String actor = aliceView.path("turnSeat").asInt()
+                    == aliceView.path("yourSeat").asInt() ? alice : bob;
+            String move = "{\"moveId\":\"" + UUID.randomUUID() + "\",\"expectedVersion\":"
+                    + aliceView.path("version").asInt() + ",\"from\":" + swap[0]
+                    + ",\"to\":" + swap[1] + "}";
+            Reply moved = request("POST", "/api/battle/" + matchId + "/move", actor, move);
+            assertEquals(200, moved.status());
+            assertEquals("CHANGED", json.readTree(aliceSocket.events().next()).path("type").asText());
+            assertEquals("CHANGED", json.readTree(bobSocket.events().next()).path("type").asText());
+
+            JsonNode aliceAfter = request("GET", "/api/battle/current", alice, null).body();
+            JsonNode bobAfter = request("GET", "/api/battle/current", bob, null).body();
+            assertEquals(aliceAfter.path("letters"), bobAfter.path("letters"));
+            assertEquals(aliceAfter.path("scores"), bobAfter.path("scores"));
+            assertEquals(aliceAfter.path("version"), bobAfter.path("version"));
+            assertFalse(aliceView.path("letters").equals(aliceAfter.path("letters")));
+
+            aliceSocket.socket().sendClose(WebSocket.NORMAL_CLOSURE, "done").join();
+            SocketClient reconnected = connect(alice);
+            try {
+                assertEquals("READY", json.readTree(reconnected.events().next())
+                        .path("type").asText());
+                JsonNode resumed = request("GET", "/api/battle/current", alice, null).body();
+                assertEquals(matchId, resumed.path("matchId").asText());
+                assertEquals(bobAfter.path("letters"), resumed.path("letters"));
+            } finally {
+                reconnected.socket().sendClose(WebSocket.NORMAL_CLOSURE, "done").join();
+            }
+        } finally {
+            if (!aliceSocket.socket().isOutputClosed()) {
+                aliceSocket.socket().sendClose(WebSocket.NORMAL_CLOSURE, "done").join();
+            }
+            bobSocket.socket().sendClose(WebSocket.NORMAL_CLOSURE, "done").join();
+        }
+    }
+
+    private Reply request(String method, String path, String token, String body) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + port + path))
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(body));
+        if (token != null) builder.header("Authorization", "Bearer " + token);
+        if (body != null) builder.header("Content-Type", "application/json");
+        HttpResponse<String> response = client.send(builder.build(),
+                HttpResponse.BodyHandlers.ofString());
+        return new Reply(response.statusCode(), json.readTree(response.body()));
+    }
+
+    private SocketClient connect(String token) {
+        Events events = new Events();
+        WebSocket socket = client.newWebSocketBuilder()
+                .header("Origin", "http://localhost:5173")
+                .buildAsync(URI.create("ws://127.0.0.1:" + port + "/api/battle/ws"), events)
+                .join();
+        socket.sendText("{\"type\":\"AUTH\",\"token\":\"" + token + "\"}", true).join();
+        return new SocketClient(socket, events);
+    }
+
+    private int[] legalSwap(BattleMatch match) {
+        for (int from = 0; from < match.letters().size(); from++) {
+            for (int to = from + 1; to < match.letters().size(); to++) {
+                if (GameRules.canSwap(match.level(), match.letters(), from, to)) {
+                    return new int[] {from, to};
+                }
+            }
+        }
+        throw new AssertionError("Battle bölümünde takas bulunamadı.");
+    }
+
+    private record Reply(int status, JsonNode body) {
+    }
+
+    private record SocketClient(WebSocket socket, Events events) {
+    }
+
+    private static final class Events implements WebSocket.Listener {
+        private final BlockingQueue<String> received = new LinkedBlockingQueue<>();
+        private final StringBuilder partial = new StringBuilder();
+
+        @Override
+        public void onOpen(WebSocket socket) {
+            socket.request(1);
+        }
+
+        @Override
+        public CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
+            partial.append(data);
+            if (last) {
+                received.add(partial.toString());
+                partial.setLength(0);
+            }
+            socket.request(1);
+            return null;
+        }
+
+        String next() throws InterruptedException {
+            String event = received.poll(5, TimeUnit.SECONDS);
+            assertNotNull(event, "WebSocket bildirimi gelmedi.");
+            return event;
+        }
+    }
+}

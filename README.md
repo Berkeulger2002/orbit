@@ -155,6 +155,16 @@ maçlar tutulur. Deneme havuzunda yalnız sekiz bölüm vardır ve çok sunuculu
 WebSocket dağıtımı henüz eklenmedi. Staging'de açmadan önce havuzun kapasitesi
 ve gerçek cihazlarda eşleşme davranışı gözden geçirilmelidir.
 
+Staging denemesinde backend için `ORBIT_BATTLE_ENABLED=true`, frontend derlemesi
+için `VITE_ORBIT_BATTLE_ENABLED=true` gerekir. `application-staging.properties`
+misafir oturumlarını kapatır: iki ayrı host hesabının token'ını kullanın veya
+yalnız kapalı staging denemesinde `ORBIT_ALLOW_GUESTS=true` ayarlayın. Frontend
+ve API aynı HTTPS origin'inde sunuluyorsa WebSocket yolu `/api/battle/ws` için
+proxy'nin bağlantı yükseltmesini geçirmesi gerekir. İki farklı cihazda
+`/battle` açıp ayrı oturumlarla **Rakip ara** düğmesine basın; hamle, süre dolması
+ve yeniden bağlanma sonrasında iki ekranda da aynı tahta, puan ve sürümü
+kontrol edin. Bu bayraklar prod ortamında test bitene kadar kapalı kalmalıdır.
+
 ## Panel akışı
 
 `levels` kayıtları ayrıca Compass'ta okunabilen `wordTexts`, `solutionRows` ve `startRows` alanlarını tutar. Satır alanları her elemanı bir tahta satırı olan dizilerdir; örneğin `["·M··", "KALE", "·S··", "·A··"]`. Bunlar hücre ve harf dizilerinden otomatik türetilen önizlemelerdir; oyun doğrulaması hücre ve harf dizilerini kullanır. Yeni kayıtlar bu alanları otomatik yazar; eski kayıtlarda alanlar eksik olabilir.
