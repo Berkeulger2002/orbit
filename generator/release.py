@@ -52,19 +52,17 @@ def generate(seed, method="shuffle", family="auto", word_count=None,
             "Yöntem shuffle, cycles veya target olmalı."
         )
 
-    if family not in ("auto", "freeform", "handmade", "cross", "fork", "chain",
-                      "tower", "comb", "bend", "ladder", "bridge",
-                      "spine", "star", "fan", "steps"):
+    if family not in ("auto", "freeform", "handmade", "comb", "steps"):
         raise ValueError("Geçersiz tahta biçimi.")
     if word_count is None:
-        word_count = len(lengths) if lengths is not None else 4
-    if word_count not in (4, 5):
-        raise ValueError("Kelime sayısı 4–5 arasında olmalı.")
+        word_count = len(lengths) if lengths is not None else 5
+    if word_count != 5:
+        raise ValueError("Kelime sayısı 5 olmalı.")
     if (min_length, max_length) != (3, 6):
         raise ValueError("Kelime uzunluğu 3–6 arasında olmalı.")
     if lengths is not None:
-        if len(lengths) not in (4, 5) or any(not 3 <= n <= 6 for n in lengths):
-            raise ValueError("Uzunluk listesi 4–5 sayı içermeli ve 3–6 aralığında olmalı.")
+        if len(lengths) != 5 or any(not 3 <= n <= 6 for n in lengths):
+            raise ValueError("Uzunluk listesi 5 sayı içermeli ve 3–6 aralığında olmalı.")
         if word_count is not None and word_count != len(lengths):
             raise ValueError("Uzunluk sayısı seçilen kelime sayısına eşit olmalı.")
         word_count = len(lengths)
@@ -112,20 +110,15 @@ def generate(seed, method="shuffle", family="auto", word_count=None,
         if requested_family == "freeform":
             raise RuntimeError("Seçilen koşullarda serbest tahta bulunamadı; seed değiştir veya kelime havuzunu genişlet.")
 
-    # Eski ailelerin seed sırasını yeni şekiller eklense de koru.
-    order = [i for i, (_, template) in enumerate(available_templates)
-             if template[0] not in ("fan", "steps")]
+    order = list(range(len(available_templates)))
     if not order:
         raise RuntimeError("Uygun tahta şablonu bulunamadı.")
     random.Random(2026).shuffle(order)
 
     offset = seed % len(order)
     order = order[offset:] + order[:offset]
-    order.extend(i for i, (_, template) in enumerate(available_templates)
-                 if template[0] in ("fan", "steps"))
     if requested_family == "auto":
-        families = ("cross", "fork", "chain", "tower", "comb",
-                    "bend", "ladder", "bridge", "spine", "star", "fan", "steps")
+        families = ("comb", "steps")
         preferred = families[seed % len(families)]
         order.sort(key=lambda index: available_templates[index][1][0] != preferred)
 
@@ -180,26 +173,21 @@ def generate_days(first_day, days, snapshot, output, variation="", excluded_shap
         seen_boards = set()
         seen_shapes = {shape_key(shape) for shape in excluded_shapes}
         daily = []
-        # Beş kelimelik adaylar mevcut hücre sınırında az sayıda şekle sığıyor.
-        # Yeni serilerin bir kısmında üçüncü adayı dört kelimelik tut.
-        five_word_candidate = (not variation or hashlib.sha256(
-            f"{day}:{variation}".encode()).digest()[0] % 3 == 0)
         for candidate_number in range(1, 4):
-            word_count = 5 if candidate_number == 3 and five_word_candidate else 4
             for attempt in range(200):
                 seed_input = (f"{day}:{variation}:{candidate_number}:{attempt}"
                               if variation else f"{day}:{candidate_number}:{attempt}")
                 seed = int.from_bytes(hashlib.sha256(
                     seed_input.encode()).digest()[:4], "big") % 1_000_001
                 metadata = {"wordListVersion": version, "seed": seed,
-                            "method": "target", "generatorVersion": "mixed-v4",
+                            "method": "target", "generatorVersion": "mixed-v5",
                             "recentWordsExcluded": excluded_count,
                             "generatedAt": datetime.now(timezone.utc).isoformat()}
                 try:
                     family = ("freeform" if candidate_number != 2 and attempt < 40
                               else "handmade")
                     level = generate(seed, method="target", family=family,
-                                            word_count=word_count,
+                                            word_count=5,
                                             min_length=3, max_length=6,
                                             min_par=8, max_par=11, extra_moves=5,
                                             lexicon=lexicon, tiers=tiers,

@@ -1,5 +1,7 @@
 """Ready-made and freeform board shapes."""
 
+from itertools import product
+
 def templates():
     result = []
 
@@ -160,6 +162,48 @@ def templates():
             steps = [(d, list(reversed(c)) if d == "H" else c) for d, c in steps]
         result.append(("steps", 6, 7, steps))
 
+    # Beş kelimelik merdiven: yatay ve dikey sözcükler sırayla bağlanır.
+    for top, middle in ((3, 3), (3, 4), (4, 3)):
+        for first_height in range(3, 7):
+            for second_height in range(3, 7):
+                bottom_y = first_height + second_height - 2
+                if bottom_y >= 8:
+                    continue
+                for bottom in range(3, 7):
+                    if not 15 <= top + middle + first_height + second_height + bottom - 4 <= 20:
+                        continue
+                    first_x = top - 1
+                    second_x = first_x + middle - 1
+                    if second_x - bottom + 1 < 0:
+                        continue
+                    slots = [
+                        ("H", [(x, 0) for x in range(top)]),
+                        ("V", [(first_x, y) for y in range(first_height)]),
+                        ("H", [(first_x + x, first_height - 1)
+                               for x in range(middle)]),
+                        ("V", [(second_x, first_height - 1 + y)
+                               for y in range(second_height)]),
+                        ("H", [(second_x - bottom + 1 + x, bottom_y)
+                               for x in range(bottom)]),
+                    ]
+                    if shape_valid(slots):
+                        result.append(("steps", 6, bottom_y + 1, slots))
+
+    # Beş kelimelik tarak: son kol karşı yöne uzanır.
+    for mirror in (False, True):
+        for down_lengths in product((3, 4), repeat=3):
+            for up_length in (3, 4, 5):
+                if not 15 <= 6 + sum(down_lengths) + up_length - 4 <= 20:
+                    continue
+                flip = (lambda x: 5 - x) if mirror else (lambda x: x)
+                slots = [("H", [(x, 4) for x in range(6)])]
+                slots.extend(("V", [(flip(x), 4 + y) for y in range(length)])
+                             for x, length in zip((0, 2, 4), down_lengths))
+                slots.append(("V", [(flip(5), 4 - y)
+                                    for y in range(up_length - 1, -1, -1)]))
+                if shape_valid(slots):
+                    result.append(("comb", 6, 8, slots))
+
     return result
 
 
@@ -270,7 +314,7 @@ def freeform_template(rng, word_count, min_length=3, max_length=6, lengths=None)
 
 
 ALL_TEMPLATES = [template for template in templates()
-                 if 4 <= len(template[3]) <= 5
+                 if len(template[3]) == 5
                  and all(3 <= len(coords) <= 6 for _, coords in template[3])
                  and 15 <= len({point for _, coords in template[3]
                                 for point in coords}) <= 20]

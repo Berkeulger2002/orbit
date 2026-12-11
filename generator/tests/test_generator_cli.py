@@ -51,8 +51,9 @@ class GeneratorCliTest(unittest.TestCase):
             for filename in files:
                 level = json.loads((output / filename).read_text(encoding="utf-8"))
                 self.assertEqual(day.isoformat(), level["date"])
+                self.assertEqual(5, len(level["words"]))
                 self.assertEqual(5, level["budget"] - level["par"])
-                self.assertEqual("mixed-v4", level["generation"]["generatorVersion"])
+                self.assertEqual("mixed-v5", level["generation"]["generatorVersion"])
                 self.assertEqual(level["generation"]["words"], check_candidate(level))
 
             # Üretim zamanı değişebilir; aynı kaynak aynı tahtaları ve başlangıçları verir.
@@ -66,12 +67,12 @@ class GeneratorCliTest(unittest.TestCase):
                     self.assertEqual(first_level["start"], second_level["start"])
 
     def test_engine_rejects_legacy_word_counts_and_lengths(self):
-        for options in ({"word_count": 2}, {"word_count": 6},
+        for options in ({"word_count": 2}, {"word_count": 4}, {"word_count": 6},
                         {"max_length": 7}, {"lengths": (3, 3, 4, 7)}):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 engine.generate(42, lexicon={}, **options)
 
-        self.assertTrue(all(4 <= len(template[3]) <= 5
+        self.assertTrue(all(len(template[3]) == 5
                             and all(3 <= len(cells) <= 6 for _, cells in template[3])
                             and 15 <= len({point for _, cells in template[3]
                                            for point in cells}) <= 20

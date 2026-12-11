@@ -57,7 +57,7 @@ class GenerationWordsTest(unittest.TestCase):
         }
         level = generator.generate(42, family="handmade", lexicon=available,
                                    tiers=tiers, generation_metadata=metadata)
-        self.assertIn(len(level["words"]), (4, 5))
+        self.assertEqual(5, len(level["words"]))
         self.assertTrue(15 <= len(level["cells"]) <= 20)
         self.assertTrue(all(3 <= len(word["cells"]) <= 6 for word in level["words"]))
         self.assertNotIn("MERAK", level["generation"]["words"])

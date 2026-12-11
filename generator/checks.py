@@ -63,8 +63,8 @@ def check_candidate(level):
     if level.get("generation") and level["generation"].get("words") != words:
         raise ValueError("Kaydedilen kelime listesi tahta çözümüyle eşleşmiyor")
     cells = len(level["cells"])
-    if not 4 <= len(words) <= 5 or any(not 3 <= len(word) <= 6 for word in words):
-        raise ValueError("Aday 4–5 adet, 3–6 harfli kelime içermeli")
+    if len(words) != 5 or any(not 3 <= len(word) <= 6 for word in words):
+        raise ValueError("Aday 5 adet, 3–6 harfli kelime içermeli")
     if not 15 <= cells <= 20:
         raise ValueError("Tahta 15–20 hücre içermeli")
     par = exact_par(level["start"], level["solution"])
