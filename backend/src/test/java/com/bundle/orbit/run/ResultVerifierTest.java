@@ -1,4 +1,4 @@
-package com.bundle.orbit.attempt;
+package com.bundle.orbit.run;
 
 import com.bundle.orbit.level.LevelPayload;
 import org.junit.jupiter.api.Test;
@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.bundle.orbit.attempt.play.ResultVerifier;
+import com.bundle.orbit.run.ResultVerifier;
 
 class ResultVerifierTest {
 
@@ -55,17 +55,17 @@ class ResultVerifierTest {
 
     @Test
     void validThreeSwapsSolveThePuzzle() {
-        ResultRequest request = request(
+        AttemptResultService.ResultRequest request = request(
                 List.of(
                         List.of(3, 5),
                         List.of(1, 4),
                         List.of(0, 6)
                 ),
-                ResultRequest.Outcome.SOLVED
+                AttemptResultService.ResultRequest.Outcome.SOLVED
         );
 
         ResultVerifier.Verification result =
-                ResultVerifier.verify(level, request);
+                verify(level, request);
 
         assertTrue(result.verified());
         assertEquals(5, result.movesLeft());
@@ -74,32 +74,32 @@ class ResultVerifierTest {
     @Test
     void cannotSwapALetterThatIsAlreadyInPlace() {
         // Hücre 2'deki A başlangıçta zaten doğru yerindedir.
-        ResultRequest request = request(
+        AttemptResultService.ResultRequest request = request(
                 List.of(List.of(2, 3)),
-                ResultRequest.Outcome.SOLVED
+                AttemptResultService.ResultRequest.Outcome.SOLVED
         );
 
-        assertFalse(ResultVerifier.verify(level, request).verified());
+        assertFalse(verify(level, request).verified());
     }
 
     @Test
     void cannotClaimSolvedWithoutSolvingTheBoard() {
-        ResultRequest request = request(
+        AttemptResultService.ResultRequest request = request(
                 List.of(),
-                ResultRequest.Outcome.SOLVED
+                AttemptResultService.ResultRequest.Outcome.SOLVED
         );
 
-        assertFalse(ResultVerifier.verify(level, request).verified());
+        assertFalse(verify(level, request).verified());
     }
 
     @Test
     void cannotClaimLostBeforeUsingAllMoves() {
-        ResultRequest request = request(
+        AttemptResultService.ResultRequest request = request(
                 List.of(),
-                ResultRequest.Outcome.LOST
+                AttemptResultService.ResultRequest.Outcome.LOST
         );
 
-        assertFalse(ResultVerifier.verify(level, request).verified());
+        assertFalse(verify(level, request).verified());
     }
 
     @Test
@@ -113,15 +113,15 @@ class ResultVerifierTest {
                 level.solution(), start, level.par(), level.budget()
         );
 
-        ResultRequest result = request(List.of(
+        AttemptResultService.ResultRequest result = request(List.of(
                 List.of(0, 5),
                 List.of(0, 6),
                 List.of(1, 4),
                 List.of(2, 3),
                 List.of(2, 5)
-        ), ResultRequest.Outcome.SOLVED);
+        ), AttemptResultService.ResultRequest.Outcome.SOLVED);
 
-        assertFalse(ResultVerifier.verify(withTwoMovableAs, result).verified());
+        assertFalse(verify(withTwoMovableAs, result).verified());
     }
 
     @Test
@@ -130,15 +130,15 @@ class ResultVerifierTest {
                 level.budget(), List.of(0, 1)
         );
 
-        ResultVerifier.Verification result = ResultVerifier.verify(
-                level, request(swaps, ResultRequest.Outcome.LOST)
+        ResultVerifier.Verification result = verify(
+                level, request(swaps, AttemptResultService.ResultRequest.Outcome.LOST)
         );
 
         assertTrue(result.verified());
         assertEquals(0, result.movesLeft());
-        assertFalse(ResultVerifier.verify(level, request(
+        assertFalse(verify(level, request(
                 swaps.subList(0, swaps.size() - 1),
-                ResultRequest.Outcome.LOST
+                AttemptResultService.ResultRequest.Outcome.LOST
         )).verified());
     }
 
@@ -152,18 +152,18 @@ class ResultVerifierTest {
         );
         extendedSwaps.addAll(winningSwaps);
 
-        ResultVerifier.Verification result = ResultVerifier.verify(
+        ResultVerifier.Verification result = verify(
                 level, request(extendedSwaps,
-                        ResultRequest.Outcome.SOLVED_EXTRA, 3)
+                        AttemptResultService.ResultRequest.Outcome.SOLVED_EXTRA, 3)
         );
 
         assertTrue(result.verified());
         assertEquals(0, result.movesLeft());
-        assertFalse(ResultVerifier.verify(level, request(
-                winningSwaps, ResultRequest.Outcome.SOLVED_EXTRA, 3
+        assertFalse(verify(level, request(
+                winningSwaps, AttemptResultService.ResultRequest.Outcome.SOLVED_EXTRA, 3
         )).verified());
-        assertFalse(ResultVerifier.verify(level, request(
-                extendedSwaps, ResultRequest.Outcome.SOLVED, 3
+        assertFalse(verify(level, request(
+                extendedSwaps, AttemptResultService.ResultRequest.Outcome.SOLVED, 3
         )).verified());
     }
 
@@ -173,39 +173,46 @@ class ResultVerifierTest {
                 List.of(3, 5), List.of(1, 4), List.of(0, 6)
         );
 
-        assertFalse(ResultVerifier.verify(level, request(
-                winningSwaps, ResultRequest.Outcome.SOLVED, 1
+        assertFalse(verify(level, request(
+                winningSwaps, AttemptResultService.ResultRequest.Outcome.SOLVED, 1
         )).verified());
-        assertFalse(ResultVerifier.verify(level, request(
+        assertFalse(verify(level, request(
                 Collections.nCopies(level.budget() + 1, List.of(0, 1)),
-                ResultRequest.Outcome.LOST
+                AttemptResultService.ResultRequest.Outcome.LOST
         )).verified());
     }
 
     @Test
     void rejectsAResultForAnotherPuzzleRevision() {
-        ResultRequest request = new ResultRequest(
+        AttemptResultService.ResultRequest request = new AttemptResultService.ResultRequest(
                 "test-user", DATE, 1, 2,
                 List.of(List.of(3, 5), List.of(1, 4), List.of(0, 6)),
-                0, ResultRequest.Outcome.SOLVED, 45, "web", "0.1.0"
+                0, AttemptResultService.ResultRequest.Outcome.SOLVED, 45, "web", "0.1.0"
         );
 
-        assertFalse(ResultVerifier.verify(level, request).verified());
+        assertFalse(verify(level, request).verified());
     }
 
-    private ResultRequest request(
+    private ResultVerifier.Verification verify(LevelPayload board,
+            AttemptResultService.ResultRequest request) {
+        return ResultVerifier.verify(board, request.date(), request.puzzleId(),
+                request.revision(), request.swaps(), request.extraMoves(),
+                request.outcome().name());
+    }
+
+    private AttemptResultService.ResultRequest request(
             List<List<Integer>> swaps,
-            ResultRequest.Outcome outcome
+            AttemptResultService.ResultRequest.Outcome outcome
     ) {
         return request(swaps, outcome, 0);
     }
 
-    private ResultRequest request(
+    private AttemptResultService.ResultRequest request(
             List<List<Integer>> swaps,
-            ResultRequest.Outcome outcome,
+            AttemptResultService.ResultRequest.Outcome outcome,
             int extraMoves
     ) {
-        return new ResultRequest(
+        return new AttemptResultService.ResultRequest(
                 "test-user",
                 DATE,
                 1,

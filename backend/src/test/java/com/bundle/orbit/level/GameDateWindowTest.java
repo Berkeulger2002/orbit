@@ -1,8 +1,8 @@
 package com.bundle.orbit.level;
 
-import com.bundle.orbit.run.persistence.RunRepository;
-import com.bundle.orbit.attempt.play.AttemptResultService;
-import com.bundle.orbit.attempt.play.AttemptStartService;
+import com.bundle.orbit.run.RunRepository;
+import com.bundle.orbit.run.AttemptResultService;
+import com.bundle.orbit.run.AttemptStartService;
 import com.bundle.orbit.config.GameDateWindow;
 import com.bundle.orbit.level.persistence.LevelRepository;
 import com.bundle.orbit.level.service.LevelService;
@@ -61,7 +61,7 @@ class GameDateWindowTest {
                 mock(DailyStatsService.class), transactions);
         ResponseStatusException startError = assertThrows(
                 ResponseStatusException.class,
-                () -> starts.start(new StartRequest("player", old.toString(),
+                () -> starts.start(new AttemptStartService.StartRequest("player", old.toString(),
                         1, "test", "test")));
         assertEquals(HttpStatus.NOT_FOUND, startError.getStatusCode());
 
@@ -71,9 +71,9 @@ class GameDateWindowTest {
                 transactions);
         ResponseStatusException resultError = assertThrows(
                 ResponseStatusException.class,
-                () -> results.submit(new ResultRequest("player",
+                () -> results.submit(new AttemptResultService.ResultRequest("player",
                         old.toString(), 1, 1, List.of(), 0,
-                        ResultRequest.Outcome.LOST, 0, "test", "test")));
+                        AttemptResultService.ResultRequest.Outcome.LOST, 0, "test", "test")));
         assertEquals(HttpStatus.NOT_FOUND, resultError.getStatusCode());
     }
 }

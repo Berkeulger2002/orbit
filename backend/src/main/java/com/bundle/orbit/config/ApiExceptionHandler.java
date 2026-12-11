@@ -1,4 +1,4 @@
-package com.bundle.orbit.infrastructure;
+package com.bundle.orbit.config;
 
 import com.bundle.orbit.level.service.LevelContractValidator;
 import com.bundle.orbit.level.service.LevelService;

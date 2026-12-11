@@ -1,6 +1,6 @@
-import { createGuest, type Session } from '../api.ts';
+import { ApiError, createGuest, type Session } from '../api.ts';
 import { applySwap, fingerprint, type Level } from './game.ts';
-import { loadSession, saveSession, type Progress } from './storage.ts';
+import { clearSession, loadSession, saveSession, type Progress } from './storage.ts';
 import { hostConfigured, hostSession } from '../host/bridge.ts';
 
 let sessionPromise: Promise<Session> | null = null;
@@ -22,6 +22,24 @@ export function ensureSession(): Promise<Session> {
   }
 
   return sessionPromise;
+}
+
+export async function withSession<T>(
+    operation: (session: Session) => Promise<T>
+): Promise<{ value: T; session: Session }> {
+  let session = await ensureSession();
+
+  try {
+    return { value: await operation(session), session };
+  } catch (cause) {
+    if (hostConfigured || !(cause instanceof ApiError) || cause.status !== 401) {
+      throw cause;
+    }
+
+    clearSession(session);
+    session = await ensureSession();
+    return { value: await operation(session), session };
+  }
 }
 
 export function replay(level: Level, swaps: number[][]): string[] {

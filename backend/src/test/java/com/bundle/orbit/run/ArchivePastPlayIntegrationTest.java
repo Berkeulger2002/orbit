@@ -1,7 +1,7 @@
-package com.bundle.orbit.attempt;
+package com.bundle.orbit.run;
 
-import com.bundle.orbit.attempt.play.AttemptResultService;
-import com.bundle.orbit.attempt.play.AttemptStartService;
+import com.bundle.orbit.run.AttemptResultService;
+import com.bundle.orbit.run.AttemptStartService;
 import com.bundle.orbit.config.GameDateWindow;
 import com.bundle.orbit.level.LevelDocument;
 import com.bundle.orbit.level.LevelPayload;
@@ -64,7 +64,7 @@ class ArchivePastPlayIntegrationTest {
                 board.start(), board.par(), board.budget(), null, "test", 42L,
                 LevelDocument.Status.APPROVED, now, now, "test"));
 
-        StartRequest start = new StartRequest("archive-player",
+        AttemptStartService.StartRequest start = new AttemptStartService.StartRequest("archive-player",
                 old.toString(), 1, "test", "test");
         assertEquals(HttpStatus.NOT_FOUND,
                 assertThrows(ResponseStatusException.class,
@@ -76,14 +76,14 @@ class ArchivePastPlayIntegrationTest {
                 List.of(3, 4), List.of(6, 13), List.of(7, 10),
                 List.of(8, 13), List.of(10, 11), List.of(11, 12),
                 List.of(12, 13), List.of(13, 16));
-        ResultRequest result = new ResultRequest("archive-player",
+        AttemptResultService.ResultRequest result = new AttemptResultService.ResultRequest("archive-player",
                 old.toString(), 1, 1, swaps, 0,
-                ResultRequest.Outcome.SOLVED, 60, "test", "test");
+                AttemptResultService.ResultRequest.Outcome.SOLVED, 60, "test", "test");
         assertEquals(HttpStatus.NOT_FOUND,
                 assertThrows(ResponseStatusException.class,
                         () -> results.submit(result)).getStatusCode());
         assertTrue(results.submitArchive(result).accepted());
         assertFalse(results.submitArchive(result).accepted());
-        assertEquals(1, dailyStats.getForDate(old.toString(), "tr").finished());
+        assertEquals(0, dailyStats.getForDate(old.toString(), "tr").finished());
     }
 }

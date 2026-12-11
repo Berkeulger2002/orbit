@@ -9,6 +9,7 @@ export default function Board({
                  onCell,
                  reveal = false,
                  wave = null,
+                 guideCells,
                }: {
   level: Level;
   letters: string[];
@@ -16,6 +17,7 @@ export default function Board({
   onCell?: (id: number) => void;
   reveal?: boolean;
   wave?: WordWave | null;
+  guideCells?: readonly number[];
 }) {
   const states = computeStates(level, letters);
   const occupied = new Set(
@@ -60,7 +62,8 @@ export default function Board({
             const waveDelay = wave?.delays[cell.id];
             const waveActive = waveDelay !== undefined;
             const locked =
-                state === 'IN_PLACE' || reveal || !onCell;
+                state === 'IN_PLACE' || reveal || !onCell ||
+                (guideCells !== undefined && !guideCells.includes(cell.id));
 
             const label =
                 `${cell.y + 1}. satır ${cell.x + 1}. sütun, ` +
@@ -81,6 +84,7 @@ export default function Board({
                     className={
                         `cell cell--${state.toLowerCase()} ` +
                         `${selected === cell.id ? 'cell--selected' : ''} ` +
+                        `${guideCells?.includes(cell.id) ? 'cell--guided' : ''} ` +
                         `${waveActive ? 'cell--word-wave' : ''}`
                     }
                     style={

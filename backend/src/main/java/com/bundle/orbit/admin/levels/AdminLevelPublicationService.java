@@ -1,8 +1,8 @@
 package com.bundle.orbit.admin.levels;
 
-import com.bundle.orbit.run.persistence.RunDocument;
+import com.bundle.orbit.run.RunDocument;
 import com.bundle.orbit.config.GameTime;
-import com.bundle.orbit.infrastructure.MongoRetry;
+import com.bundle.orbit.config.MongoRetry;
 import com.bundle.orbit.level.LevelDocument;
 import com.bundle.orbit.level.LevelPayload;
 import com.bundle.orbit.stats.daily.DailyStatsService;
@@ -100,6 +100,12 @@ public class AdminLevelPublicationService {
         }
         AdminLevelValidationHelper.parseIsoDate(date);
         AdminLevelValidationHelper.requireMatchingTargetDate(candidate.generation(), date);
+
+        PublicationBoardValidator.validate(new LevelPayload(
+                candidate.schemaVersion(), 1, date, candidate.langCode(), 1,
+                candidate.templateId(), candidate.cols(), candidate.rows(),
+                candidate.cells(), candidate.words(), candidate.solution(),
+                candidate.start(), candidate.par(), candidate.budget()));
 
         LevelDocument draft = standbyService.create(candidate);
         standbyService.approve(draft.id());

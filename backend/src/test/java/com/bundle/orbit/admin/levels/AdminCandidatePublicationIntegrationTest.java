@@ -33,7 +33,7 @@ class AdminCandidatePublicationIntegrationTest {
                 + DATABASE + "?replicaSet=rsOrbit&directConnection=true");
     }
 
-    @Autowired AdminCandidatePublicationService service;
+    @Autowired AdminLevelPublicationService service;
     @Autowired MongoTemplate mongo;
 
     @AfterEach
@@ -44,7 +44,7 @@ class AdminCandidatePublicationIntegrationTest {
         LevelPayload board = fixture();
         seedWords(board);
         String date = LocalDate.now(GameTime.ZONE).plusDays(1).toString();
-        var result = service.publish(date, false, request(board, board.par()));
+        var result = service.publishCandidate(date, false, request(board, board.par(), date));
         assertEquals(date, result.date());
         List<LevelDocument> levels = mongo.findAll(LevelDocument.class);
         assertEquals(1, levels.size());
@@ -58,7 +58,7 @@ class AdminCandidatePublicationIntegrationTest {
         seedWords(board);
         String date = LocalDate.now(GameTime.ZONE).plusDays(1).toString();
         assertThrows(ResponseStatusException.class,
-                () -> service.publish(date, false, request(board, board.par() + 1)));
+                () -> service.publishCandidate(date, false, request(board, board.par() + 1, date)));
         assertEquals(0, mongo.findAll(LevelDocument.class).size());
     }
 
@@ -78,11 +78,12 @@ class AdminCandidatePublicationIntegrationTest {
         }
     }
 
-    private CreateStandbyRequest request(LevelPayload board, int par) {
+    private CreateStandbyRequest request(LevelPayload board, int par, String date) {
         return new CreateStandbyRequest("tr", board.schemaVersion(),
                 board.templateId(), board.cols(), board.rows(), board.cells(),
                 board.words(), board.solution(), board.start(), par,
                 par + 5, new LevelDocument.Difficulty(par,
-                board.cells().size(), 1, 0, 0), "test", 1L);
+                board.cells().size(), 1, 0, 0), "test", 1L,
+                new LevelDocument.Generation("test", "test", 0, Instant.now(), date));
     }
 }

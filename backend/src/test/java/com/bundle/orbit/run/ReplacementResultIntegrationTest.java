@@ -1,12 +1,12 @@
-package com.bundle.orbit.attempt;
+package com.bundle.orbit.run;
 
-import com.bundle.orbit.run.persistence.RunDocument;
+import com.bundle.orbit.run.RunDocument;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.bundle.orbit.attempt.play.AttemptResultService;
+import com.bundle.orbit.run.AttemptResultService;
 import com.bundle.orbit.level.LevelDocument;
 import com.bundle.orbit.level.LevelPayload;
 import com.bundle.orbit.stats.UserStatsDocument;
@@ -48,27 +48,27 @@ class ReplacementResultIntegrationTest {
     @Test
     void newBoardResultDoesNotOverwriteRetiredBoardResult() {
         String date = LocalDate.now(ZoneId.of("Europe/Istanbul")).toString();
-        mongo.insert(level(date, 14, LevelDocument.Status.RETIRED));
-        mongo.insert(level(date, 15, LevelDocument.Status.APPROVED));
+        mongo.insert(level(date, 14, 1, LevelDocument.Status.RETIRED));
+        mongo.insert(level(date, 15, 2, LevelDocument.Status.APPROVED));
         mongo.insert(new Document("_id", USER + ":" + date + ":0")
                 .append("userId", USER).append("date", date)
                 .append("puzzleId", 14).append("revision", 1)
                 .append("superseded", true)
                 .append("result", new Document("status", "LOST")
                         .append("verified", true)), "runs");
-        mongo.insert(new RunDocument(null, USER, date, 15, 1,
+        mongo.insert(new RunDocument(null, USER, date, 15, 2,
                 RunDocument.Status.PLAYING, List.of(), 0, 8,
                 0, null, "web", "test", Instant.now(), null));
 
-        var response = results.submit(new ResultRequest(USER, date, 15, 1,
+        var response = results.submit(new AttemptResultService.ResultRequest(USER, date, 15, 2,
                 List.of(List.of(3, 5), List.of(1, 4), List.of(0, 6)),
-                0, ResultRequest.Outcome.SOLVED, 45, "web", "test"));
+                0, AttemptResultService.ResultRequest.Outcome.SOLVED, 45, "web", "test"));
 
         assertTrue(response.accepted());
         assertTrue(response.verified());
         Document retiredRun = mongo.findById(USER + ":" + date + ":0",
                 Document.class, "runs");
-        Document currentRun = mongo.findById(RunIds.key(USER, date, 15, 1, 0),
+        Document currentRun = mongo.findById(RunDocument.key(USER, date, 2),
                 Document.class, "runs");
         assertNotNull(retiredRun);
         assertNotNull(currentRun);
@@ -85,7 +85,7 @@ class ReplacementResultIntegrationTest {
         assertEquals(1, stats.solved());
     }
 
-    private LevelDocument level(String date, int puzzleId,
+    private LevelDocument level(String date, int puzzleId, int revision,
                                 LevelDocument.Status status) {
         List<LevelPayload.Cell> cells = List.of(
                 new LevelPayload.Cell(0, 1, 0),
@@ -100,7 +100,7 @@ class ReplacementResultIntegrationTest {
                         List.of(0, 2, 5, 6)),
                 new LevelPayload.Word(1, LevelPayload.Direction.H,
                         List.of(1, 2, 3, 4)));
-        return new LevelDocument(null, date, "tr", puzzleId, 1, 1, "plus",
+        return new LevelDocument(null, date, "tr", puzzleId, revision, 1, "plus",
                 4, 4, cells, words,
                 List.of("M", "K", "A", "L", "E", "S", "A"),
                 List.of("A", "E", "A", "S", "K", "L", "M"),

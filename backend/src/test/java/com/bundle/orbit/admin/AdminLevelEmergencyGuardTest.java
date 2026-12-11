@@ -10,6 +10,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 
 import com.bundle.orbit.admin.levels.AdminLevelPublicationService;
+import com.bundle.orbit.admin.levels.AdminStandbyLevelRepository;
+import com.bundle.orbit.admin.levels.AdminStandbyLevelService;
 import com.bundle.orbit.admin.levels.PuzzleIdSequenceService;
 import com.bundle.orbit.stats.daily.DailyStatsService;
 import com.bundle.orbit.stats.user.UserStatsService;
@@ -29,7 +31,7 @@ class AdminLevelEmergencyGuardTest {
         AdminLevelPublicationService service = new AdminLevelPublicationService(
                 mongo, mock(PuzzleIdSequenceService.class),
                 mock(DailyStatsService.class), mock(UserStatsService.class),
-                mock(PublicationWordRepository.class),
+                mock(AdminStandbyLevelRepository.class), mock(AdminStandbyLevelService.class),
                 mock(MongoTransactionManager.class));
 
         ResponseStatusException error = assertThrows(ResponseStatusException.class,
@@ -48,7 +50,7 @@ class AdminLevelEmergencyGuardTest {
         AdminLevelPublicationService service = new AdminLevelPublicationService(
                 mongo, mock(PuzzleIdSequenceService.class),
                 mock(DailyStatsService.class), mock(UserStatsService.class),
-                mock(PublicationWordRepository.class),
+                mock(AdminStandbyLevelRepository.class), mock(AdminStandbyLevelService.class),
                 mock(MongoTransactionManager.class));
 
         ResponseStatusException error = assertThrows(ResponseStatusException.class,

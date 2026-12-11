@@ -1,4 +1,4 @@
-package com.bundle.orbit.infrastructure;
+package com.bundle.orbit.config;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
@@ -18,12 +18,15 @@ import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Arrays;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -42,8 +45,23 @@ public class ApiBodyLimitFilter extends OncePerRequestFilter {
     private final AtomicLong lastCleanup = new AtomicLong(System.nanoTime());
     private final List<TrustedProxy> trustedProxies;
 
-    public ApiBodyLimitFilter(@Value("${ORBIT_TRUSTED_PROXY_CIDRS:}") String trustedProxyCidrs) {
+    @Autowired
+    public ApiBodyLimitFilter(@Value("${ORBIT_TRUSTED_PROXY_CIDRS:}") String trustedProxyCidrs,
+                              Environment environment) {
+        this(trustedProxyCidrs, Arrays.stream(environment.getActiveProfiles())
+                .anyMatch(profile -> profile.equals("staging") || profile.equals("prod")));
+    }
+
+    ApiBodyLimitFilter(String trustedProxyCidrs) {
+        this(trustedProxyCidrs, false);
+    }
+
+    private ApiBodyLimitFilter(String trustedProxyCidrs, boolean required) {
         trustedProxies = new ArrayList<>();
+        if (required && (trustedProxyCidrs == null || trustedProxyCidrs.isBlank())) {
+            throw new IllegalStateException(
+                    "Staging/prod için ORBIT_TRUSTED_PROXY_CIDRS zorunludur.");
+        }
         if (trustedProxyCidrs == null || trustedProxyCidrs.isBlank()) return;
         for (String entry : trustedProxyCidrs.split(",")) {
             trustedProxies.add(TrustedProxy.parse(entry.trim()));

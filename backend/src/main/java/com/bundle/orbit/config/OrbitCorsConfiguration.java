@@ -1,4 +1,4 @@
-package com.bundle.orbit.infrastructure;
+package com.bundle.orbit.config;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;

@@ -1,4 +1,4 @@
-package com.bundle.orbit.infrastructure;
+package com.bundle.orbit.config;
 
 import java.nio.charset.StandardCharsets;
 import jakarta.servlet.ServletException;
@@ -7,10 +7,23 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.env.MockEnvironment;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ApiBodyLimitFilterTest {
+    @Test
+    void stagingAndProdRequireTrustedProxyCidrs() {
+        for (String profile : new String[]{"staging", "prod"}) {
+            MockEnvironment environment = new MockEnvironment();
+            environment.setActiveProfiles(profile);
+            assertThrows(IllegalStateException.class,
+                    () -> new ApiBodyLimitFilter("", environment));
+            new ApiBodyLimitFilter("10.0.0.0/8", environment);
+        }
+    }
+
     @Test
     void bodyLimitCoversAdminAndGuestPosts() throws Exception {
         ApiBodyLimitFilter filter = new ApiBodyLimitFilter("");

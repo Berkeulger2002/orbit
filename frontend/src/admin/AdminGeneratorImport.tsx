@@ -223,8 +223,8 @@ export default function AdminGeneratorImport({ token, selectedDay, onPublished }
     }
 
     async function generateCandidates() {
-        const excludedShapes = previousShapes.length ? previousShapes
-            : candidates.map(level => level.cells.map(cell => [cell.x, cell.y]));
+        const currentShapes = candidates.map(level => level.cells.map(cell => [cell.x, cell.y]));
+        const excludedShapes = [...previousShapes, ...currentShapes].slice(-12);
         setBusy(true);
         setError('');
         setCandidate(null);
@@ -249,9 +249,10 @@ export default function AdminGeneratorImport({ token, selectedDay, onPublished }
                 throw new Error('Üretici aday döndürmedi.');
             }
             const shapes = data.map(level => level.cells.map(cell => [cell.x, cell.y]));
-            setPreviousShapes(shapes);
+            const recentShapes = [...excludedShapes, ...shapes].slice(-12);
+            setPreviousShapes(recentShapes);
             try {
-                sessionStorage.setItem(previousShapesKey, JSON.stringify(shapes));
+                sessionStorage.setItem(previousShapesKey, JSON.stringify(recentShapes));
             } catch {
                 // Oturum depolaması kapalıysa aynı sekmede state yeterlidir.
             }

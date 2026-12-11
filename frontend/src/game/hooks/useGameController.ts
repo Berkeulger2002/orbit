@@ -10,10 +10,10 @@ import { demoLevel } from '../../demo/demoLevel.ts';
 import { turnOutcome } from '../turnOutcome.ts';
 import {
   claimExtraMoves, clearDemo, extraMovesClaimed, loadProgress,
-  loadSession, saveProgress, type Progress,
+  loadSession, markTutorialSeen, saveProgress, tutorialSeen, type Progress,
 } from '../storage.ts';
 import {
-  completedWordWave, ensureSession, freshProgress, replay,
+  completedWordWave, ensureSession, freshProgress, replay, withSession,
   type WordWave,
 } from '../gameFlow.ts';
 import { useResultSync } from './useResultSync.ts';
@@ -32,7 +32,7 @@ export function useGameController() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [adBusy, setAdBusy] = useState(false);
-  const [showHelp, setShowHelp] = useState(true);
+  const [showHelp, setShowHelp] = useState(() => !tutorialSeen());
   const [showStats, setShowStats] = useState(false);
   const [showArchive, setShowArchive] = useState(false);
   const [archiveSession, setArchiveSession] =
@@ -61,22 +61,30 @@ export function useGameController() {
     setWordWave(null);
 
     try {
-      const archiveUser = !isDemo && date ? await ensureSession() : null;
-      const day = parseLevel(
-          isDemo
-              ? demoLevel
-              : await (date
-                  ? getLevelByDate(date, archiveUser!)
-                  : getLevel())
-      );
+      let day: Level;
+      let session: Session | null = null;
+
+      if (isDemo) {
+        day = parseLevel(demoLevel);
+      } else if (date) {
+        const loaded = await withSession(async current => {
+          const archived = parseLevel(await getLevelByDate(date, current));
+          await startGame(archived, current);
+          return archived;
+        });
+        day = loaded.value;
+        session = loaded.session;
+      } else {
+        day = parseLevel(await getLevel());
+        session = (await withSession(async current => {
+          await startGame(day, current);
+        })).session;
+      }
 
       let saved =
           loadProgress(day) || freshProgress(day);
 
-      if (!isDemo) {
-        const session = archiveUser ?? await ensureSession();
-
-        await startGame(day, session);
+      if (session) {
         hostEvent('ORBIT_GAME_STARTED', { date: day.date,
           puzzleId: day.puzzleId, revision: day.revision });
 
@@ -109,7 +117,7 @@ export function useGameController() {
   }
 
   useEffect(() => {
-    void boot();
+    if (!showHelp) void boot();
   }, []);
 
   useEffect(() => {
@@ -292,8 +300,7 @@ export function useGameController() {
 
     if (!isDemo) {
       try {
-        const session = await ensureSession();
-        setSummary(await getSummary(session));
+        setSummary((await withSession(getSummary)).value);
       } catch {
         // Açık panel bağlantı hatasını gösterir.
       }
@@ -351,6 +358,10 @@ export function useGameController() {
 
   function closeHelp() {
     setShowHelp(false);
+    if (!tutorialSeen()) {
+      markTutorialSeen();
+      void boot();
+    }
   }
 
   return {

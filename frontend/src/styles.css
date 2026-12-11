@@ -24,3 +24,25 @@
 .topbar{padding-top:max(env(safe-area-inset-top),var(--orbit-safe-top,0px));padding-left:max(24px,var(--orbit-safe-left,0px));padding-right:max(24px,var(--orbit-safe-right,0px))}
 [data-orbit-theme="dark"] .app-shell{background:#15272f;color:#edf6f6}
 [data-orbit-theme="dark"] .topbar{background:#19323b;color:#edf6f6;border-color:#40616b}
+
+/* The first-run lesson uses the real example board and its game rules. */
+.print-game .tutorial--guided{font-family:Georgia,'Times New Roman',serif}
+.print-game .tutorial-content--guided{min-height:0;padding:20px 22px 14px}
+.print-game .tutorial-content--guided h2{margin:7px 0;font-size:clamp(1.6rem,4vw,2.1rem)}
+.print-game .tutorial-content--guided .tutorial-lead{margin:0 auto 15px}
+.print-game .tutorial-board{width:min(100%,330px);margin:0 auto 18px;padding:10px;border:1px solid #cbd9d8;border-radius:12px;background:#edf2ef}
+.print-game .tutorial-board .board{--tile:min(68px,calc((100cqw - 20px)/var(--cols) - 7px));gap:7px}
+.print-game .tutorial-board .cell{font-size:clamp(1.5rem,5vw,2.3rem)}
+.print-game .tutorial-board .cell--guided:not(:disabled){outline:3px solid #ec7454;outline-offset:2px;animation:tutorial-guide-pulse 1.4s ease-in-out infinite alternate}
+.print-game .tutorial-board .cell--selected{animation:none}
+.tutorial-skip{min-height:44px;padding:8px 11px;border:1px solid #c4d7dc;border-radius:9px;background:#fff;color:#244657;font-size:.85rem;font-weight:700;cursor:pointer}
+.tutorial-skip:hover{background:#e7f0f2}
+.tutorial-mini-legend{display:flex;justify-content:center;flex-wrap:wrap;gap:8px 15px;margin:14px auto 0;color:#31515c;font-size:.78rem;font-weight:700}
+.tutorial-mini-legend span{display:flex;align-items:center;gap:5px}
+.tutorial-mini-legend .legend-dot{width:19px;height:19px}
+.print-game .tutorial-content--guided .tutorial-feedback{min-height:48px;margin:0 auto}
+.print-game .tutorial-content--guided .tutorial-caption{margin:12px auto 0}
+.tutorial--guided .tutorial-next:disabled{opacity:.5;cursor:default}
+@keyframes tutorial-guide-pulse{from{outline-color:#ec7454;outline-offset:2px}to{outline-color:#ec745488;outline-offset:5px}}
+@media(max-width:600px){.print-game .tutorial-content--guided{padding:17px 14px 12px}.print-game .tutorial-board{width:min(100%,290px);margin-bottom:14px;padding:8px}.print-game .tutorial-board .board{--tile:min(60px,calc((100cqw - 16px)/var(--cols) - 5px));gap:5px}.tutorial-mini-legend{font-size:.72rem;gap:6px 10px}.tutorial-skip{font-size:.75rem;padding:7px}}
+@media(prefers-reduced-motion:reduce){.print-game .tutorial-board .cell--guided:not(:disabled){animation:none}}
