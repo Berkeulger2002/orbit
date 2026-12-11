@@ -260,7 +260,8 @@ def shape_valid(slots):
     return True
 
 
-def freeform_template(rng, word_count, min_length=3, max_length=6, lengths=None):
+def freeform_template(rng, word_count, min_length=3, max_length=6, lengths=None,
+                      max_rows=8):
     for _ in range(40):
         remaining = list(lengths) if lengths else None
         if remaining is not None:
@@ -274,7 +275,8 @@ def freeform_template(rng, word_count, min_length=3, max_length=6, lengths=None)
         if remaining is not None:
             remaining.remove(length)
         x = rng.randrange(7 - length) if direction == "H" else rng.randrange(6)
-        y = rng.randrange(8) if direction == "H" else rng.randrange(9 - length)
+        y = (rng.randrange(max_rows) if direction == "H"
+             else rng.randrange(max_rows + 1 - length))
         first = [
             (x + index, y) if direction == "H" else (x, y + index)
             for index in range(length)
@@ -309,7 +311,7 @@ def freeform_template(rng, word_count, min_length=3, max_length=6, lengths=None)
                 start_y = anchor_y if new_direction == "H" else anchor_y - crossing_at
                 end_x = start_x + (new_length - 1 if new_direction == "H" else 0)
                 end_y = start_y + (new_length - 1 if new_direction == "V" else 0)
-                if start_x < 0 or start_y < 0 or end_x >= 6 or end_y >= 8:
+                if start_x < 0 or start_y < 0 or end_x >= 6 or end_y >= max_rows:
                     continue
 
                 coords = [
@@ -318,7 +320,7 @@ def freeform_template(rng, word_count, min_length=3, max_length=6, lengths=None)
                     for index in range(new_length)
                 ]
                 new_cells = set(coords) - occupied_set
-                if len(new_cells) < 2 or not shape_valid(
+                if len(new_cells) < (1 if new_length == 2 else 2) or not shape_valid(
                         [*slots, (new_direction, coords)]):
                     continue
                 slots.append((new_direction, coords))

@@ -86,6 +86,31 @@ python3 generator/cli.py check generated/*.json
 
 Panelde **Yeni üç aday üret** düğmesine her basış yeni bir aday serisi oluşturur. Üç aday farklı şekil ailelerinden seçilir; şekilleri birbirinden ve aynı sekmede son dört basışta üretilen şekillerden farklıdır. Son 12 şekil sayfa yenilense de oturum boyunca hatırlanır. Komut satırında farklı bir seri için `--variation deneme-2`, önceki şekilleri dışlamak için `--exclude-shapes` ile en fazla 12 adayın hücre koordinatlarını içeren JSON listesi verilebilir. Aynı tarih, kelime havuzu, varyasyon ve dışlama listesi aynı adayları yeniden üretir. Varyasyon verilmediğinde aynı tarih yine tekrarlanabilir bir seri üretir.
 
+## Yerel Orbit Battle seviye adayları
+
+`generator/battle.py` günlük bölüm üretiminden bağımsız olarak onaylı `words`
+kayıtlarını **yalnızca okur** ve yerel JSON adayları üretir. Seçilen adaylar
+6×6 sınırında, 5–7 farklı kelime ve 18–25 aktif hücre içerir. 2–6 harfli
+kelimeler desteklenir; mevcut başlangıç sözlüğünde iki harfli kelime yoktur.
+Yeni adaylar henüz veritabanına kaydedilmez veya oyunculara sunulmaz.
+
+```bash
+python3 -m pip install -r generator/requirements.txt
+ORBIT_MONGODB_URI='mongodb://127.0.0.1:27019/orbit?replicaSet=rsOrbit&directConnection=true' \
+  python3 generator/battle.py generate --seed 42 --count 3 --output generated-battle
+python3 generator/battle.py check generated-battle/*.json
+```
+
+MongoDB bağlantısı olmadan aynı komuta `--snapshot /tam/yol/words.json`
+verilebilir. Snapshot, `{"words":[{"word":"KALEM","status":"ok","tier":1}]}`
+biçimindeki onaylı kelime kayıtlarını içerir; üretim yalnız `ok` kayıtlarını
+kullanır. Gerçek üretim için yeterli uzunluk ve kesişim çeşitliliği gerekir.
+Üretim tekrarlanabilirdir: aynı seed ve kelime havuzu aynı adayları verir.
+`shapeHash` geometrinin dönme ve yansımalarını birleştirir; `puzzleHash`
+çözümlü bulmacayı başlangıç karışımından bağımsız tanımlar; `levelHash`
+başlangıç karışımını ve kural sürümünü de içerir. Bu JSON dosyalarında çözüm
+bulunduğundan oyuncu API'sine doğrudan gönderilmemelidir.
+
 ## Panel akışı
 
 `levels` kayıtları ayrıca Compass'ta okunabilen `wordTexts`, `solutionRows` ve `startRows` alanlarını tutar. Satır alanları her elemanı bir tahta satırı olan dizilerdir; örneğin `["·M··", "KALE", "·S··", "·A··"]`. Bunlar hücre ve harf dizilerinden otomatik türetilen önizlemelerdir; oyun doğrulaması hücre ve harf dizilerini kullanır. Yeni kayıtlar bu alanları otomatik yazar; eski kayıtlarda alanlar eksik olabilir.
