@@ -48,6 +48,25 @@ class BattleGeneratorTest(unittest.TestCase):
                 self.assertTrue(5 <= len(level["words"]) <= 7)
                 self.assertTrue(set(check_battle_candidate(level)) <= approved)
 
+    def test_packaged_demo_pool_is_valid_and_has_unique_puzzles(self):
+        files = sorted((ROOT / "backend/src/main/resources/battle/pool").glob("*.json"))
+        self.assertGreaterEqual(len(files), 8)
+        puzzles = set()
+        shapes = set()
+        approved = set(approved_word_pool(self.snapshot)[1])
+        for path in files:
+            package = json.loads(path.read_text(encoding="utf-8"))
+            level = {**package["level"], "gameType": "BATTLE",
+                     "ruleVersion": "battle-v1", "generation": {}}
+            level.update(identities(level))
+            self.assertEqual(package["puzzleHash"], level["puzzleHash"])
+            self.assertEqual(package["shapeHash"], level["shapeHash"])
+            self.assertTrue(set(check_battle_candidate(level)) <= approved)
+            puzzles.add(level["puzzleHash"])
+            shapes.add(level["shapeHash"])
+        self.assertEqual(len(files), len(puzzles))
+        self.assertEqual(len(files), len(shapes))
+
     def test_puzzle_identity_ignores_scramble_and_seed(self):
         level = generate_battle(7, self.snapshot)
         variant = copy.deepcopy(level)

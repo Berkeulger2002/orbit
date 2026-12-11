@@ -1,5 +1,6 @@
 package com.bundle.orbit.battle;
 
+import com.bundle.orbit.level.LevelPayload;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.data.annotation.Id;
@@ -11,6 +12,9 @@ public record BattleMatch(
         List<String> players,
         String status,
         boolean open,
+        String puzzleHash,
+        String shapeHash,
+        LevelPayload level,
         List<String> letters,
         List<Integer> scores,
         int turnSeat,

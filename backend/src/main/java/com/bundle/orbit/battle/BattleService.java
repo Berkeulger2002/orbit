@@ -1,12 +1,14 @@
 package com.bundle.orbit.battle;
 
 import com.bundle.orbit.game.GameRules;
-import com.bundle.orbit.level.LevelPayload;
 import com.mongodb.client.model.IndexOptions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.bson.Document;
@@ -19,9 +21,11 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.data.mongodb.MongoTransactionManager;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -29,16 +33,19 @@ import org.springframework.web.server.ResponseStatusException;
 public class BattleService {
     private static final Duration WAIT_LIMIT = Duration.ofMinutes(2);
     private final MongoTemplate mongo;
-    private final LevelPayload level;
+    private final BattleLevel pool;
     private final BattleEvents events;
     private final BattleSettings settings;
+    private final TransactionTemplate transaction;
 
     public BattleService(MongoTemplate mongo, BattleLevel battleLevel,
-                         BattleEvents events, BattleSettings settings) {
+                         BattleEvents events, BattleSettings settings,
+                         MongoTransactionManager transactionManager) {
         this.mongo = mongo;
-        this.level = battleLevel.get();
+        this.pool = battleLevel;
         this.events = events;
         this.settings = settings;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -49,6 +56,9 @@ public class BattleService {
                         .partialFilterExpression(new Document("open", true)));
         matches.createIndex(new Document("status", 1).append("createdAt", 1),
                 new IndexOptions().name("battle_status_created"));
+        mongo.getCollection("battle-player-history").createIndex(
+                new Document("userId", 1).append("puzzleHash", 1),
+                new IndexOptions().name("battle_player_puzzle_unique").unique(true));
     }
 
     public BattleView current(String userId) {
@@ -76,19 +86,35 @@ public class BattleService {
                 .with(Sort.by(Sort.Direction.ASC, "createdAt"));
         int first = ThreadLocalRandom.current().nextInt(2);
         try {
-            BattleMatch joined = mongo.findAndModify(waiting,
-                    new Update().addToSet("players", userId)
-                            .set("status", "ACTIVE").set("turnSeat", first)
-                            .set("deadlineAt", now.plusSeconds(settings.turnSeconds()))
-                            .inc("version", 1),
-                    FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
+            BattleMatch joined = transaction.execute(ignored -> {
+                BattleMatch claimed = mongo.findAndModify(waiting,
+                        new Update().addToSet("players", userId)
+                                .set("status", "ACTIVE").set("turnSeat", first)
+                                .set("deadlineAt", now.plusSeconds(settings.turnSeconds()))
+                                .inc("version", 1),
+                        FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
+                if (claimed == null) return null;
+                BattleLevel.PoolEntry chosen = chooseLevel(claimed.players());
+                for (String player : claimed.players()) {
+                    mongo.insert(new BattlePlayerHistory(UUID.randomUUID().toString(),
+                            player, chosen.puzzleHash(), chosen.shapeHash(),
+                            claimed.id(), now));
+                }
+                return mongo.findAndModify(Query.query(Criteria.where("_id").is(claimed.id())
+                                .and("version").is(claimed.version())),
+                        new Update().set("puzzleHash", chosen.puzzleHash())
+                                .set("shapeHash", chosen.shapeHash())
+                                .set("level", chosen.level())
+                                .set("letters", chosen.level().start()),
+                        FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
+            });
             if (joined != null) {
                 events.changed(joined.players());
                 return view(joined, userId);
             }
             BattleMatch created = mongo.insert(new BattleMatch(
                     UUID.randomUUID().toString(), List.of(userId), "WAITING", true,
-                    level.start(), List.of(0, 0), 0, 0, 0,
+                    null, null, null, List.of(), List.of(0, 0), 0, 0, 0,
                     now, null, null, null, null));
             events.changed(created.players());
             return view(created, userId);
@@ -97,6 +123,23 @@ public class BattleService {
             if (open != null) return view(advanceExpired(open), userId);
             throw conflict("Eşleşme aynı anda değişti. Tekrar dene.");
         }
+    }
+
+    private BattleLevel.PoolEntry chooseLevel(List<String> players) {
+        List<BattlePlayerHistory> seen = mongo.find(Query.query(
+                Criteria.where("userId").in(players)), BattlePlayerHistory.class);
+        Set<String> usedPuzzles = new HashSet<>();
+        Set<String> recentShapes = new HashSet<>();
+        seen.stream().sorted(Comparator.comparing(BattlePlayerHistory::firstSeenAt).reversed())
+                .limit(8).forEach(item -> recentShapes.add(item.shapeHash()));
+        seen.forEach(item -> usedPuzzles.add(item.puzzleHash()));
+        List<BattleLevel.PoolEntry> fresh = pool.all().stream()
+                .filter(item -> !usedPuzzles.contains(item.puzzleHash())).toList();
+        if (fresh.isEmpty()) throw conflict("İki oyuncu için yeni Battle bölümü kalmadı.");
+        List<BattleLevel.PoolEntry> varied = fresh.stream()
+                .filter(item -> !recentShapes.contains(item.shapeHash())).toList();
+        List<BattleLevel.PoolEntry> choices = varied.isEmpty() ? fresh : varied;
+        return choices.get(ThreadLocalRandom.current().nextInt(choices.size()));
     }
 
     public BattleView move(String userId, String matchId, String moveId,
@@ -116,17 +159,17 @@ public class BattleService {
             advanceExpired(match);
             throw conflict("Tur süresi doldu.");
         }
-        if (!GameRules.canSwap(level, match.letters(), from, to)) {
+        if (!GameRules.canSwap(match.level(), match.letters(), from, to)) {
             throw badRequest("Bu iki harf takas edilemez.");
         }
 
         List<String> letters = GameRules.applySwap(match.letters(), from, to);
-        BattleRules.Award award = BattleRules.score(level, match.letters(), letters, seat,
+        BattleRules.Award award = BattleRules.score(match.level(), match.letters(), letters, seat,
                 settings);
         List<Integer> scores = new ArrayList<>(match.scores());
         scores.set(seat, scores.get(seat) + award.points());
         int turnsPlayed = match.turnsPlayed() + 1;
-        boolean finished = BattleRules.solved(level, letters)
+        boolean finished = BattleRules.solved(match.level(), letters)
                 || turnsPlayed >= settings.maxTurns();
         Query guard = Query.query(Criteria.where("_id").is(matchId)
                 .and("version").is(match.version())
@@ -225,8 +268,9 @@ public class BattleService {
         return new BattleView(match.id(), match.status(), match.players().indexOf(userId),
                 match.turnSeat(), match.version(), match.turnsPlayed(), settings.maxTurns(),
                 match.deadlineAt(), match.scores(), active ? match.letters() : List.of(),
-                active ? GameRules.computeStates(level, match.letters()) : List.of(),
-                active ? new BattleView.Board(level.cols(), level.rows(), level.cells(), level.words()) : null,
+                active ? GameRules.computeStates(match.level(), match.letters()) : List.of(),
+                active ? new BattleView.Board(match.level().cols(), match.level().rows(),
+                        match.level().cells(), match.level().words()) : null,
                 match.lastAward(), match.winnerSeat());
     }
 

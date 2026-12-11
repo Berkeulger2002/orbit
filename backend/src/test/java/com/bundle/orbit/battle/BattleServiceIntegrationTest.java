@@ -1,5 +1,6 @@
 package com.bundle.orbit.battle;
 
+import com.bundle.orbit.game.GameRules;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -36,10 +37,12 @@ class BattleServiceIntegrationTest {
 
     @Autowired MongoTemplate mongo;
     @Autowired BattleService battle;
+    @Autowired BattleLevel pool;
 
     @AfterEach
     void cleanIsolatedDatabase() {
-        mongo.getDb().drop();
+        mongo.remove(new Query(), BattleMatch.class);
+        mongo.remove(new Query(), BattlePlayerHistory.class);
     }
 
     @Test
@@ -61,17 +64,37 @@ class BattleServiceIntegrationTest {
         String actor = joined.turnSeat() == joined.yourSeat() ? bob : alice;
         String opponent = actor.equals(alice) ? bob : alice;
         String moveId = UUID.randomUUID().toString();
+        BattleMatch stored = mongo.findById(joined.matchId(), BattleMatch.class);
+        assertNotNull(stored);
+        int from = -1;
+        int to = -1;
+        for (int a = 0; a < joined.letters().size() && from < 0; a++) {
+            for (int b = a + 1; b < joined.letters().size(); b++) {
+                if (!GameRules.canSwap(stored.level(), joined.letters(), a, b)) continue;
+                var after = GameRules.applySwap(joined.letters(), a, b);
+                if (BattleRules.score(stored.level(), joined.letters(), after, 0,
+                        new BattleSettings(10, 18, 2, 10)).points() == 0) {
+                    from = a;
+                    to = b;
+                    break;
+                }
+            }
+        }
+        assertTrue(from >= 0);
+        final int moveFrom = from;
+        final int moveTo = to;
         BattleView moved = battle.move(actor, joined.matchId(), moveId,
-                joined.version(), 0, 1);
+                joined.version(), moveFrom, moveTo);
         assertEquals(0, moved.lastAward().points());
         assertEquals(1, moved.turnsPlayed());
         assertFalse(joined.letters().equals(moved.letters()));
         assertEquals(moved.letters(), battle.current(opponent).letters());
         assertEquals(moved.version(), battle.move(actor, joined.matchId(), moveId,
-                joined.version(), 0, 1).version());
+                joined.version(), moveFrom, moveTo).version());
         assertEquals(1, battle.current(actor).turnsPlayed());
         assertThrows(ResponseStatusException.class, () -> battle.move(actor,
-                joined.matchId(), UUID.randomUUID().toString(), joined.version(), 0, 1));
+                joined.matchId(), UUID.randomUUID().toString(), joined.version(),
+                moveFrom, moveTo));
 
         mongo.updateFirst(Query.query(Criteria.where("_id").is(joined.matchId())),
                 new Update().set("deadlineAt", Instant.now().minusSeconds(1)),
@@ -80,5 +103,54 @@ class BattleServiceIntegrationTest {
         assertEquals(2, timedOut.turnsPlayed());
         assertTrue(timedOut.lastAward().timeout());
         assertEquals(List.of(0, 0), timedOut.scores());
+    }
+
+    @Test
+    void rematchUsesFreshPuzzleForBothPlayersAndHistoryPrecedesBoard() {
+        String alice = UUID.randomUUID().toString();
+        String bob = UUID.randomUUID().toString();
+        String firstId = battle.join(alice).matchId();
+        BattleView first = battle.join(bob);
+        BattleMatch firstMatch = mongo.findById(firstId, BattleMatch.class);
+        assertNotNull(firstMatch);
+        assertEquals(2, mongo.count(Query.query(Criteria.where("matchId").is(firstId)),
+                BattlePlayerHistory.class));
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(firstId)),
+                new Update().set("status", "FINISHED").set("open", false),
+                BattleMatch.class);
+
+        String secondId = battle.join(alice).matchId();
+        BattleView second = battle.join(bob);
+        BattleMatch secondMatch = mongo.findById(secondId, BattleMatch.class);
+        assertNotNull(secondMatch);
+        assertEquals("ACTIVE", second.status());
+        assertFalse(firstMatch.puzzleHash().equals(secondMatch.puzzleHash()));
+        assertEquals(2, mongo.count(Query.query(Criteria.where("matchId").is(secondId)),
+                BattlePlayerHistory.class));
+        assertEquals(second.letters(), battle.current(alice).letters());
+        assertEquals(first.matchId(), firstId);
+    }
+
+    @Test
+    void exhaustedPoolNeverRepeatsOrRevealsAnOldBoard() {
+        String alice = UUID.randomUUID().toString();
+        String bob = UUID.randomUUID().toString();
+        for (int i = 0; i < pool.all().size(); i++) {
+            String id = battle.join(alice).matchId();
+            BattleView view = battle.join(bob);
+            assertNotNull(view.board());
+            assertEquals(2, mongo.count(Query.query(Criteria.where("matchId").is(id)),
+                    BattlePlayerHistory.class));
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(id)),
+                    new Update().set("status", "FINISHED").set("open", false),
+                    BattleMatch.class);
+        }
+        BattleView waiting = battle.join(alice);
+        assertEquals("WAITING", waiting.status());
+        assertThrows(ResponseStatusException.class, () -> battle.join(bob));
+        assertEquals("WAITING", battle.current(alice).status());
+        assertEquals(0, mongo.count(Query.query(
+                Criteria.where("matchId").is(waiting.matchId())),
+                BattlePlayerHistory.class));
     }
 }

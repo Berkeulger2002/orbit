@@ -92,7 +92,8 @@ Panelde **Yeni üç aday üret** düğmesine her basış yeni bir aday serisi ol
 kayıtlarını **yalnızca okur** ve yerel JSON adayları üretir. Seçilen adaylar
 6×6 sınırında, 5–7 farklı kelime ve 18–25 aktif hücre içerir. 2–6 harfli
 kelimeler desteklenir; mevcut başlangıç sözlüğünde iki harfli kelime yoktur.
-Yeni adaylar henüz veritabanına kaydedilmez veya oyunculara sunulmaz.
+Üretilen yeni adaylar kendiliğinden veritabanına kaydedilmez veya oyunculara
+sunulmaz; deneme havuzuna ayrı bir doğrulama adımıyla eklenir.
 
 ```bash
 python3 -m pip install -r generator/requirements.txt
@@ -110,6 +111,15 @@ kullanır. Gerçek üretim için yeterli uzunluk ve kesişim çeşitliliği gere
 çözümlü bulmacayı başlangıç karışımından bağımsız tanımlar; `levelHash`
 başlangıç karışımını ve kural sürümünü de içerir. Bu JSON dosyalarında çözüm
 bulunduğundan oyuncu API'sine doğrudan gönderilmemelidir.
+
+Yerel çevrimiçi denemede, bu üreticiyle hazırlanıp doğrulanmış sekiz farklı
+bulmaca `backend/src/main/resources/battle/pool/` altında paketlenir. Havuz
+dosyaları çözümü içerdiğinden yalnız backend'dedir. Her maç için iki oyuncunun
+`battle-player-history` kayıtları kontrol edilir. İki oyuncu için de yeni olan
+bulmaca seçilir ve geçmiş kayıtları maçla aynı MongoDB işleminde, tahta
+istemciye gösterilmeden önce yazılır. Havuz tükenirse eski bulmaca verilmez;
+eşleşme hata verir. Havuzu büyütmek için yeni adayların aynı kontrollerden
+geçirilip pakete eklenmesi gerekir.
 
 ## Yerel iki oyunculu Battle prototipi
 
@@ -139,9 +149,9 @@ cihaz, tarayıcı profili veya gizli pencere kullanın.
 Sunucu 10 saniyelik turu, tek takası ve puanı yönetir. WebSocket değişikliği
 anında bildirir; bağlantı kesilirse ekran 3 saniyede bir durumu yeniler ve
 aynı oturumla maça döner. `battle-matches` koleksiyonunda bekleyen ve aktif
-maçlar tutulur. Deneme sürümü yalnız bir örnek Battle tahtası kullanır;
-oyuncu geçmişi ve çok sunuculu WebSocket dağıtımı henüz eklenmedi. Staging'de
-açmadan önce doğrulanmış çoklu bölüm havuzu ve tekrar engelleme gerekir.
+maçlar tutulur. Deneme havuzunda yalnız sekiz bölüm vardır ve çok sunuculu
+WebSocket dağıtımı henüz eklenmedi. Staging'de açmadan önce havuzun kapasitesi
+ve gerçek cihazlarda eşleşme davranışı gözden geçirilmelidir.
 
 ## Panel akışı
 
