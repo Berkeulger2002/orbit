@@ -111,6 +111,17 @@ kullanır. Gerçek üretim için yeterli uzunluk ve kesişim çeşitliliği gere
 başlangıç karışımını ve kural sürümünü de içerir. Bu JSON dosyalarında çözüm
 bulunduğundan oyuncu API'sine doğrudan gönderilmemelidir.
 
+## Yerel iki oyunculu Battle prototipi
+
+`cd frontend && npm run dev` ile geliştirme sunucusunu açıp
+`http://localhost:5173/battle/local` adresine gidin. İki oyuncu aynı cihazda
+sırayla iki harf seçerek takas yapar. Yanlış takas tahtada kalır ve sıra diğer
+oyuncuya geçer. Yeni doğru harf 2 puan, yeni tamamlanan kelime 10 ek puan
+kazandırır. Bulmaca çözülünce veya 18 hamle dolunca yüksek puan kazanır.
+**Yeniden oyna** başlangıç sırasını değiştirir. Bu ekran yalnız geliştirme
+sunucusunda açılır; yerel örnek tahtası ve çözümü üretim paketine eklenmez.
+Henüz veritabanı kaydı, çevrimiçi eşleşme veya tur saati yoktur.
+
 ## Panel akışı
 
 `levels` kayıtları ayrıca Compass'ta okunabilen `wordTexts`, `solutionRows` ve `startRows` alanlarını tutar. Satır alanları her elemanı bir tahta satırı olan dizilerdir; örneğin `["·M··", "KALE", "·S··", "·A··"]`. Bunlar hücre ve harf dizilerinden otomatik türetilen önizlemelerdir; oyun doğrulaması hücre ve harf dizilerini kullanır. Yeni kayıtlar bu alanları otomatik yazar; eski kayıtlarda alanlar eksik olabilir.
