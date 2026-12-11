@@ -1,8 +1,8 @@
 package com.bundle.orbit.run;
 
+import com.bundle.orbit.game.GameRules;
 import com.bundle.orbit.level.LevelPayload;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 public final class ResultVerifier {
@@ -51,26 +51,11 @@ public final class ResultVerifier {
             Integer first = swap.get(0);
             Integer second = swap.get(1);
 
-            if (first == null
-                    || second == null
-                    || first.equals(second)
-                    || first < 0
-                    || second < 0
-                    || first >= letters.size()
-                    || second >= letters.size()) {
+            if (first == null || second == null
+                    || !GameRules.canSwap(level, letters, first, second)) {
                 return invalid();
             }
-
-            boolean firstLocked = letters.get(first).equals(level.solution().get(first));
-            boolean secondLocked = letters.get(second).equals(level.solution().get(second));
-
-            if (firstLocked
-                    || secondLocked
-                    || letters.get(first).equals(letters.get(second))) {
-                return invalid();
-            }
-
-            Collections.swap(letters, first, second);
+            letters = GameRules.applySwap(letters, first, second);
         }
 
         boolean solved = letters.equals(level.solution());
