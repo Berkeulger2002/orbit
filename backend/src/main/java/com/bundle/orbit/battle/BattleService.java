@@ -2,6 +2,7 @@ package com.bundle.orbit.battle;
 
 import com.bundle.orbit.game.GameRules;
 import com.mongodb.client.model.IndexOptions;
+import com.mongodb.MongoException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -71,6 +72,27 @@ public class BattleService {
     }
 
     public BattleView join(String userId) {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            try {
+                return joinOnce(userId);
+            } catch (RuntimeException exception) {
+                if (!transientTransactionError(exception)) throw exception;
+            }
+        }
+        throw conflict("Eşleşme aynı anda değişti. Tekrar dene.");
+    }
+
+    private boolean transientTransactionError(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof MongoException mongoError
+                    && mongoError.hasErrorLabel("TransientTransactionError")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private BattleView joinOnce(String userId) {
         BattleMatch existing = openFor(userId);
         if (existing != null && "WAITING".equals(existing.status())
                 && existing.createdAt().isBefore(Instant.now().minus(WAIT_LIMIT))) {

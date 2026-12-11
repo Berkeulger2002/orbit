@@ -33,7 +33,6 @@ export default function BattleOnlineApp() {
       const result = await withSession(currentBattle);
       setSession(result.session);
       accept(result.value);
-      setError('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Maç durumu alınamadı.');
     }
@@ -97,6 +96,7 @@ export default function BattleOnlineApp() {
     try {
       await withSession(cancelBattleSearch);
       await refresh();
+      setError('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Arama iptal edilemedi.');
     } finally { setBusy(false); }

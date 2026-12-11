@@ -4,6 +4,9 @@ import com.bundle.orbit.game.GameRules;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -152,5 +155,33 @@ class BattleServiceIntegrationTest {
         assertEquals(0, mongo.count(Query.query(
                 Criteria.where("matchId").is(waiting.matchId())),
                 BattlePlayerHistory.class));
+    }
+
+    @Test
+    void concurrentSearchesCannotTakeTheSameWaitingSeat() throws Exception {
+        String alice = UUID.randomUUID().toString();
+        String firstId = battle.join(alice).matchId();
+        String bob = UUID.randomUUID().toString();
+        String charlie = UUID.randomUUID().toString();
+        CountDownLatch gate = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                gate.await();
+                return battle.join(bob);
+            });
+            var second = executor.submit(() -> {
+                gate.await();
+                return battle.join(charlie);
+            });
+            gate.countDown();
+            BattleView one = first.get(10, TimeUnit.SECONDS);
+            BattleView two = second.get(10, TimeUnit.SECONDS);
+            assertEquals(1, List.of(one, two).stream()
+                    .filter(view -> firstId.equals(view.matchId())).count());
+            assertEquals(1, List.of(one, two).stream()
+                    .filter(view -> "WAITING".equals(view.status())).count());
+            assertEquals(2, mongo.count(Query.query(Criteria.where("matchId").is(firstId)),
+                    BattlePlayerHistory.class));
+        }
     }
 }

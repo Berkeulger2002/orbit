@@ -31,8 +31,11 @@ async function battleRequest(path: string, session: Session,
   });
   if (response.status === 204) return null;
   if (!response.ok) {
-    const error = await response.json().catch(() => null) as { message?: string } | null;
-    throw new ApiError(error?.message || `Battle isteği başarısız (HTTP ${response.status}).`,
+    const error = await response.json().catch(() => null) as {
+      message?: string; detail?: string;
+    } | null;
+    throw new ApiError(error?.message || error?.detail
+      || `Battle isteği başarısız (HTTP ${response.status}).`,
       response.status);
   }
   return response.json() as Promise<BattleView>;
