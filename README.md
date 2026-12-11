@@ -118,7 +118,9 @@ dosyaları çözümü içerdiğinden yalnız backend'dedir. Her maç için iki o
 `battle-player-history` kayıtları kontrol edilir. İki oyuncu için de yeni olan
 bulmaca seçilir ve geçmiş kayıtları maçla aynı MongoDB işleminde, tahta
 istemciye gösterilmeden önce yazılır. Havuz tükenirse eski bulmaca verilmez;
-eşleşme hata verir. Havuzu büyütmek için yeni adayların aynı kontrollerden
+oyuncu yeni arama açamaz. Ortak yeni bölümü olmayan iki oyuncu birbirini
+eşleştirmez; diğer uygun oyuncuları beklemeye devam eder. Havuzu büyütmek için
+yeni adayların aynı kontrollerden
 geçirilip pakete eklenmesi gerekir.
 
 ## Yerel iki oyunculu Battle prototipi

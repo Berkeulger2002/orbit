@@ -7,6 +7,7 @@ import java.util.List;
 
 public record BattleView(
         String matchId,
+        Instant createdAt,
         String status,
         int yourSeat,
         int turnSeat,

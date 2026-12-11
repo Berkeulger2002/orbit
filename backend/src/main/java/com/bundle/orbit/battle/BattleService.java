@@ -101,38 +101,55 @@ public class BattleService {
         }
         if (existing != null) return view(advanceExpired(existing), userId);
 
+        try {
+            chooseLevel(List.of(userId));
+        } catch (NoFreshLevelException exception) {
+            throw conflict("Senin için yeni Battle bölümü kalmadı.");
+        }
+
         Instant now = Instant.now();
         Query waiting = Query.query(Criteria.where("status").is("WAITING")
                 .and("open").is(true).and("players").ne(userId)
                 .and("createdAt").gt(now.minus(WAIT_LIMIT)))
-                .with(Sort.by(Sort.Direction.ASC, "createdAt"));
-        int first = ThreadLocalRandom.current().nextInt(2);
+                .with(Sort.by(Sort.Direction.ASC, "createdAt")).limit(100);
         try {
-            BattleMatch joined = transaction.execute(ignored -> {
-                BattleMatch claimed = mongo.findAndModify(waiting,
-                        new Update().addToSet("players", userId)
-                                .set("status", "ACTIVE").set("turnSeat", first)
-                                .set("deadlineAt", now.plusSeconds(settings.turnSeconds()))
-                                .inc("version", 1),
-                        FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
-                if (claimed == null) return null;
-                BattleLevel.PoolEntry chosen = chooseLevel(claimed.players());
-                for (String player : claimed.players()) {
-                    mongo.insert(new BattlePlayerHistory(UUID.randomUUID().toString(),
-                            player, chosen.puzzleHash(), chosen.shapeHash(),
-                            claimed.id(), now));
+            for (BattleMatch candidate : mongo.find(waiting, BattleMatch.class)) {
+                try {
+                    BattleMatch joined = transaction.execute(ignored -> {
+                        BattleMatch claimed = mongo.findAndModify(Query.query(
+                                        Criteria.where("_id").is(candidate.id())
+                                                .and("status").is("WAITING")
+                                                .and("open").is(true)
+                                                .and("createdAt").gt(now.minus(WAIT_LIMIT))
+                                                .and("players").ne(userId)),
+                                new Update().addToSet("players", userId)
+                                        .set("status", "ACTIVE")
+                                        .set("turnSeat", ThreadLocalRandom.current().nextInt(2))
+                                        .set("deadlineAt", now.plusSeconds(settings.turnSeconds()))
+                                        .inc("version", 1),
+                                FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
+                        if (claimed == null) return null;
+                        BattleLevel.PoolEntry chosen = chooseLevel(claimed.players());
+                        for (String player : claimed.players()) {
+                            mongo.insert(new BattlePlayerHistory(UUID.randomUUID().toString(),
+                                    player, chosen.puzzleHash(), chosen.shapeHash(),
+                                    claimed.id(), now));
+                        }
+                        return mongo.findAndModify(Query.query(Criteria.where("_id").is(claimed.id())
+                                        .and("version").is(claimed.version())),
+                                new Update().set("puzzleHash", chosen.puzzleHash())
+                                        .set("shapeHash", chosen.shapeHash())
+                                        .set("level", chosen.level())
+                                        .set("letters", chosen.level().start()),
+                                FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
+                    });
+                    if (joined != null) {
+                        events.changed(joined.players());
+                        return view(joined, userId);
+                    }
+                } catch (NoFreshLevelException exception) {
+                    // Another waiting player may still share a fresh puzzle.
                 }
-                return mongo.findAndModify(Query.query(Criteria.where("_id").is(claimed.id())
-                                .and("version").is(claimed.version())),
-                        new Update().set("puzzleHash", chosen.puzzleHash())
-                                .set("shapeHash", chosen.shapeHash())
-                                .set("level", chosen.level())
-                                .set("letters", chosen.level().start()),
-                        FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
-            });
-            if (joined != null) {
-                events.changed(joined.players());
-                return view(joined, userId);
             }
             BattleMatch created = mongo.insert(new BattleMatch(
                     UUID.randomUUID().toString(), List.of(userId), "WAITING", true,
@@ -157,7 +174,7 @@ public class BattleService {
         seen.forEach(item -> usedPuzzles.add(item.puzzleHash()));
         List<BattleLevel.PoolEntry> fresh = pool.all().stream()
                 .filter(item -> !usedPuzzles.contains(item.puzzleHash())).toList();
-        if (fresh.isEmpty()) throw conflict("İki oyuncu için yeni Battle bölümü kalmadı.");
+        if (fresh.isEmpty()) throw new NoFreshLevelException();
         List<BattleLevel.PoolEntry> varied = fresh.stream()
                 .filter(item -> !recentShapes.contains(item.shapeHash())).toList();
         List<BattleLevel.PoolEntry> choices = varied.isEmpty() ? fresh : varied;
@@ -287,7 +304,8 @@ public class BattleService {
     private BattleView view(BattleMatch match, String userId) {
         boolean active = !"WAITING".equals(match.status())
                 && !"CANCELLED".equals(match.status());
-        return new BattleView(match.id(), match.status(), match.players().indexOf(userId),
+        return new BattleView(match.id(), match.createdAt(), match.status(),
+                match.players().indexOf(userId),
                 match.turnSeat(), match.version(), match.turnsPlayed(), settings.maxTurns(),
                 match.deadlineAt(), match.scores(), active ? match.letters() : List.of(),
                 active ? GameRules.computeStates(match.level(), match.letters()) : List.of(),
@@ -302,5 +320,8 @@ public class BattleService {
 
     private ResponseStatusException badRequest(String message) {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+    }
+
+    private static final class NoFreshLevelException extends RuntimeException {
     }
 }

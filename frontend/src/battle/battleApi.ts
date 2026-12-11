@@ -3,6 +3,7 @@ import type { CellState, Level } from '../game/game.ts';
 
 export type BattleView = {
   matchId: string;
+  createdAt: string;
   status: 'WAITING' | 'ACTIVE' | 'FINISHED' | 'CANCELLED';
   yourSeat: number;
   turnSeat: number;

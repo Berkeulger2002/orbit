@@ -24,8 +24,14 @@ export default function BattleOnlineApp() {
   const [clock, setClock] = useState(Date.now());
 
   const accept = useCallback((view: BattleView | null) => {
-    setMatch(previous => !view || !previous || view.matchId !== previous.matchId
-      || view.version >= previous.version ? view : previous);
+    setMatch(previous => {
+      if (!view) return previous;
+      if (!previous) return view;
+      if (view.matchId === previous.matchId) {
+        return view.version >= previous.version ? view : previous;
+      }
+      return Date.parse(view.createdAt) > Date.parse(previous.createdAt) ? view : previous;
+    });
   }, []);
 
   const refresh = useCallback(async () => {

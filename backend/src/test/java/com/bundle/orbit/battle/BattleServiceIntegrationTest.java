@@ -148,13 +148,31 @@ class BattleServiceIntegrationTest {
                     new Update().set("status", "FINISHED").set("open", false),
                     BattleMatch.class);
         }
-        BattleView waiting = battle.join(alice);
-        assertEquals("WAITING", waiting.status());
-        assertThrows(ResponseStatusException.class, () -> battle.join(bob));
-        assertEquals("WAITING", battle.current(alice).status());
-        assertEquals(0, mongo.count(Query.query(
-                Criteria.where("matchId").is(waiting.matchId())),
+        assertThrows(ResponseStatusException.class, () -> battle.join(alice));
+        assertEquals(pool.all().size() * 2L, mongo.count(new Query(),
                 BattlePlayerHistory.class));
+    }
+
+    @Test
+    void incompatibleWaitingPlayerDoesNotBlockAnotherPair() {
+        String alice = UUID.randomUUID().toString();
+        String bob = UUID.randomUUID().toString();
+        String charlie = UUID.randomUUID().toString();
+        int midpoint = pool.all().size() / 2;
+        for (int i = 0; i < pool.all().size(); i++) {
+            var entry = pool.all().get(i);
+            mongo.insert(new BattlePlayerHistory(UUID.randomUUID().toString(),
+                    i < midpoint ? alice : bob, entry.puzzleHash(),
+                    entry.shapeHash(), "past-" + i, Instant.now().minusSeconds(60)));
+        }
+        String aliceWaiting = battle.join(alice).matchId();
+        BattleView bobWaiting = battle.join(bob);
+        assertEquals("WAITING", bobWaiting.status());
+        assertFalse(aliceWaiting.equals(bobWaiting.matchId()));
+        BattleView charlieMatch = battle.join(charlie);
+        assertEquals("ACTIVE", charlieMatch.status());
+        assertEquals(aliceWaiting, charlieMatch.matchId());
+        assertEquals("WAITING", battle.current(bob).status());
     }
 
     @Test
