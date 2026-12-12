@@ -63,6 +63,7 @@ public class BattleService {
     }
 
     public BattleView current(String userId) {
+        reconnected(userId);
         BattleMatch match = openFor(userId);
         if (match != null && "WAITING".equals(match.status())
                 && hasCompatibleEarlierWaiting(match)) {
@@ -182,7 +183,8 @@ public class BattleService {
                     UUID.randomUUID().toString(), List.of(userId), "WAITING", true,
                     null, null, null, List.of(), List.of(0, 0), 0, 0, 0,
                     now, null, null, List.of(), null, null,
-                    List.of(-1, -1), List.of(false, false), null));
+                    List.of(-1, -1), List.of(false, false), null,
+                    null, null, null));
             events.changed(created.players());
             return view(created, userId);
         } catch (org.springframework.dao.DuplicateKeyException | com.mongodb.DuplicateKeyException exception) {
@@ -227,7 +229,8 @@ public class BattleService {
                 chosen.level(), chosen.level().start(), List.of(0, 0),
                 ThreadLocalRandom.current().nextInt(2), 0, 0, now,
                 now.plusSeconds(settings.turnSeconds()), null, List.of(), null, null,
-                List.of(-1, -1), List.of(false, false), chosen.clues()));
+                List.of(-1, -1), List.of(false, false), chosen.clues(),
+                null, null, null));
         for (String player : players) {
             mongo.insert(new BattlePlayerHistory(UUID.randomUUID().toString(),
                     player, chosen.puzzleHash(), chosen.shapeHash(), match.id(), now));
@@ -398,6 +401,13 @@ public class BattleService {
 
     @Scheduled(fixedDelay = 1000)
     public void expireTurns() {
+        Instant now = Instant.now();
+        List<BattleMatch> disconnected = mongo.find(Query.query(Criteria.where("status")
+                .is("ACTIVE")).addCriteria(new Criteria().orOperator(
+                        Criteria.where("disconnect0Until").lte(now),
+                        Criteria.where("disconnect1Until").lte(now))).limit(100),
+                BattleMatch.class);
+        for (BattleMatch match : disconnected) forfeitExpired(match);
         List<BattleMatch> expired = mongo.find(Query.query(Criteria.where("status").is("ACTIVE")
                 .and("deadlineAt").lte(Instant.now())).limit(100), BattleMatch.class);
         for (BattleMatch match : expired) advanceExpired(match);
@@ -408,6 +418,7 @@ public class BattleService {
 
     private BattleMatch advanceExpired(BattleMatch match) {
         for (int attempts = 0; attempts < settings.maxTurns(); attempts++) {
+            match = forfeitExpired(match);
             if (!"ACTIVE".equals(match.status()) || match.deadlineAt() == null
                     || Instant.now().isBefore(match.deadlineAt())) return match;
             int turnsPlayed = match.turnsPlayed() + 1;
@@ -437,6 +448,71 @@ public class BattleService {
             }
         }
         return match;
+    }
+
+    public void disconnected(String userId) {
+        BattleMatch match = openFor(userId);
+        if (match == null || !"ACTIVE".equals(match.status())) return;
+        int seat = match.players().indexOf(userId);
+        if (disconnectUntil(match, seat) != null) return;
+        BattleMatch saved = mongo.findAndModify(Query.query(Criteria.where("_id")
+                        .is(match.id()).and("status").is("ACTIVE")
+                        .and("players").is(userId)),
+                new Update().set(disconnectField(seat), Instant.now().plusSeconds(20)),
+                FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
+        if (saved != null) events.changed(saved.players());
+    }
+
+    public void reconnected(String userId) {
+        BattleMatch match = openFor(userId);
+        if (match == null || !"ACTIVE".equals(match.status())) return;
+        int seat = match.players().indexOf(userId);
+        Instant deadline = disconnectUntil(match, seat);
+        if (deadline == null) return;
+        if (!Instant.now().isBefore(deadline)) {
+            forfeitExpired(match);
+            return;
+        }
+        BattleMatch saved = mongo.findAndModify(Query.query(Criteria.where("_id")
+                        .is(match.id()).and("status").is("ACTIVE")
+                        .and(disconnectField(seat)).ne(null)),
+                new Update().unset(disconnectField(seat)),
+                FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
+        if (saved != null) events.changed(saved.players());
+    }
+
+    private BattleMatch forfeitExpired(BattleMatch match) {
+        if (!"ACTIVE".equals(match.status())) return match;
+        Instant now = Instant.now();
+        boolean firstExpired = match.disconnect0Until() != null
+                && !now.isBefore(match.disconnect0Until());
+        boolean secondExpired = match.disconnect1Until() != null
+                && !now.isBefore(match.disconnect1Until());
+        int seat = firstExpired && secondExpired
+                ? match.disconnect0Until().isAfter(match.disconnect1Until()) ? 1 : 0
+                : firstExpired ? 0 : secondExpired ? 1 : -1;
+        if (seat < 0) return match;
+        BattleMatch saved = mongo.findAndModify(Query.query(Criteria.where("_id")
+                        .is(match.id()).and("status").is("ACTIVE")
+                        .and(disconnectField(seat)).lte(now)),
+                new Update().set("status", "FINISHED").set("open", false)
+                        .set("deadlineAt", null).set("winnerSeat", 1 - seat)
+                        .set("forfeitedSeat", seat).inc("version", 1),
+                FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
+        if (saved != null) {
+            events.changed(saved.players());
+            return saved;
+        }
+        BattleMatch latest = mongo.findById(match.id(), BattleMatch.class);
+        return latest == null ? match : latest;
+    }
+
+    private String disconnectField(int seat) {
+        return seat == 0 ? "disconnect0Until" : "disconnect1Until";
+    }
+
+    private Instant disconnectUntil(BattleMatch match, int seat) {
+        return seat == 0 ? match.disconnect0Until() : match.disconnect1Until();
     }
 
     private BattleMatch openFor(String userId) {
@@ -477,7 +553,9 @@ public class BattleService {
                 active ? new BattleView.Board(match.level().cols(), match.level().rows(),
                         match.level().cells(), match.level().words()) : null,
                 match.lastAward(), match.winnerSeat(), active && hintedWord < 0,
-                active && !letterUsed(match, seat), hint);
+                active && !letterUsed(match, seat), hint,
+                disconnectUntil(match, seat), disconnectUntil(match, 1 - seat),
+                match.forfeitedSeat());
     }
 
     private ResponseStatusException conflict(String message) {

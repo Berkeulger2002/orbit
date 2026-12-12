@@ -20,6 +20,9 @@ export type BattleView = {
   lastAward: { seat: number; points: number; letters: number;
     words: number; timeout: boolean } | null;
   winnerSeat: number | null;
+  yourReconnectDeadline: string | null;
+  opponentReconnectDeadline: string | null;
+  forfeitedSeat: number | null;
   owlAvailable: boolean;
   letterJokerAvailable: boolean;
   owlHint: { wordId: number; clue: string } | null;

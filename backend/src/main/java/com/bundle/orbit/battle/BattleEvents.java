@@ -20,12 +20,21 @@ public class BattleEvents {
                 .add(session);
     }
 
-    public void unsubscribe(String userId, WebSocketSession session) {
+    public boolean unsubscribe(String userId, WebSocketSession session) {
         Set<WebSocketSession> sessions = listeners.get(userId);
         if (sessions != null) {
             sessions.remove(session);
-            if (sessions.isEmpty()) listeners.remove(userId, sessions);
+            if (sessions.isEmpty()) {
+                listeners.remove(userId, sessions);
+                return true;
+            }
         }
+        return false;
+    }
+
+    public boolean isConnected(String userId) {
+        Set<WebSocketSession> sessions = listeners.get(userId);
+        return sessions != null && !sessions.isEmpty();
     }
 
     public void changed(List<String> players) {

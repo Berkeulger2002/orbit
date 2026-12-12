@@ -74,6 +74,7 @@
 .battle-status-score{font-weight:800;font-size:1.1rem;white-space:nowrap}
 .battle-status-turns{color:#547078;white-space:nowrap}
 .battle-sound-toggle{min-width:40px;min-height:40px;padding:3px;border:1px solid #b8ced0;border-radius:8px;background:#f1f7f5;cursor:pointer;font-size:1.1rem}
+.battle-reconnect-notice{grid-column:1/-1;padding:8px 12px;border:1px solid #d5a763;border-radius:8px;background:#fff3d7;color:#80502e;font-weight:700}
 @media(max-width:600px){
   .battle-online .battle-topbar{height:52px}
   .battle-online .battle-heading h1{font-size:2.3rem}
@@ -86,6 +87,7 @@
   .battle-online--active .battle-layout{display:flex;flex-direction:column;height:calc(100dvh - 52px - var(--orbit-safe-bottom,0px));min-height:0;overflow:hidden}
   .battle-online--active .battle-heading{display:none}
   .battle-online--active .battle-match-status{flex:none;gap:6px;padding:4px 7px;min-height:53px}
+  .battle-online--active .battle-reconnect-notice{flex:none;padding:5px 8px;font-size:.75rem}
   .battle-online--active .battle-turn-label{font-size:.78rem}
   .battle-online--active .battle-status-time{font-size:1.7rem}
   .battle-online--active .battle-status-score{font-size:.95rem}

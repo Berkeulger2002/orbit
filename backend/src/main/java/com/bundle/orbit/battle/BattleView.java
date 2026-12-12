@@ -25,7 +25,10 @@ public record BattleView(
         Integer winnerSeat,
         boolean owlAvailable,
         boolean letterJokerAvailable,
-        OwlHint owlHint
+        OwlHint owlHint,
+        Instant yourReconnectDeadline,
+        Instant opponentReconnectDeadline,
+        Integer forfeitedSeat
 ) {
     public record OwlHint(int wordId, String clue) { }
     public record Board(int cols, int rows, List<LevelPayload.Cell> cells,

@@ -49,6 +49,35 @@ class BattleServiceIntegrationTest {
     }
 
     @Test
+    void disconnectedPlayerCanReturnWithinGraceButLosesAfterTwentySeconds() {
+        String alice = UUID.randomUUID().toString();
+        String bob = UUID.randomUUID().toString();
+        battle.join(alice);
+        BattleView started = battle.join(bob);
+        battle.disconnected(alice);
+        BattleView forBob = battle.current(bob);
+        assertNotNull(forBob.opponentReconnectDeadline());
+        assertEquals("ACTIVE", forBob.status());
+
+        battle.reconnected(alice);
+        assertEquals(null, battle.current(bob).opponentReconnectDeadline());
+        battle.disconnected(alice);
+        int aliceSeat = 1 - started.yourSeat();
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(started.matchId())),
+                new Update().set(aliceSeat == 0 ? "disconnect0Until" : "disconnect1Until",
+                        Instant.now().minusSeconds(1)), BattleMatch.class);
+        battle.reconnected(alice);
+        battle.expireTurns();
+
+        BattleView winner = battle.current(bob);
+        assertEquals("FINISHED", winner.status());
+        assertEquals(1 - aliceSeat, winner.winnerSeat());
+        assertEquals(aliceSeat, winner.forfeitedSeat());
+        assertEquals(null, winner.deadlineAt());
+        assertEquals("FINISHED", battle.current(alice).status());
+    }
+
+    @Test
     void owlClueIsPrivateAndEachPlayerHasOneUse() {
         String alice = UUID.randomUUID().toString();
         String bob = UUID.randomUUID().toString();
@@ -255,7 +284,8 @@ class BattleServiceIntegrationTest {
                 UUID.randomUUID().toString(), List.of(bob), "WAITING", true,
                 null, null, null, List.of(), List.of(0, 0), 0, 0, 0,
                 aliceWaiting.createdAt().plusMillis(1), null, null, List.of(), null, null,
-                List.of(-1, -1), List.of(false, false), null));
+                List.of(-1, -1), List.of(false, false), null,
+                null, null, null));
 
         BattleView bobJoined = battle.current(bob);
 

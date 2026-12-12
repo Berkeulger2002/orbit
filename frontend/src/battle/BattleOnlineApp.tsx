@@ -298,6 +298,10 @@ export default function BattleOnlineApp() {
           {soundEnabled ? '🔊' : '🔇'}
         </button>
       </div>}
+      {playing && match.opponentReconnectDeadline && <div className="battle-reconnect-notice" role="status">
+        Rakibin bağlantısı koptu. {remainingBattleSeconds(match.opponentReconnectDeadline,
+          match.serverNow, match.receivedAt, clock)} sn içinde dönmezse kazanırsın.
+      </div>}
 
       {match?.board && <section className="battle-board-panel" aria-label="Ortak oyun tahtası">
         <Board level={match.board} letters={match.letters} serverStates={match.states}
@@ -406,8 +410,11 @@ export default function BattleOnlineApp() {
           <div className="battle-turns"><span>Hamle</span>
             <strong>{match.turnsPlayed} / {match.maxTurns}</strong></div>
           {match.status === 'FINISHED' && <div className="battle-result" role="status">
-            <h2>{winner === -1 ? 'Berabere!' : winner === match.yourSeat
-              ? 'Kazandın!' : 'Rakip kazandı'}</h2>
+            <h2>{match.forfeitedSeat != null
+              ? match.forfeitedSeat === match.yourSeat ? 'Bağlantın kesildi, kaybettin'
+                : 'Rakip dönmedi, kazandın!'
+              : winner === -1 ? 'Berabere!' : winner === match.yourSeat
+                ? 'Kazandın!' : 'Rakip kazandı'}</h2>
             <div className="battle-result-actions">
               <button type="button" className="primary-button" disabled={busy}
                 onClick={rematch}>Tekrar oyna</button>

@@ -15,12 +15,14 @@ import tools.jackson.databind.ObjectMapper;
 public class BattleSocketHandler extends TextWebSocketHandler {
     private final GuestAuthorizationService authorization;
     private final BattleEvents events;
+    private final BattleService battle;
     private final ObjectMapper json;
 
     public BattleSocketHandler(GuestAuthorizationService authorization,
-                               BattleEvents events, ObjectMapper json) {
+                               BattleEvents events, BattleService battle, ObjectMapper json) {
         this.authorization = authorization;
         this.events = events;
+        this.battle = battle;
         this.json = json;
     }
 
@@ -41,6 +43,7 @@ public class BattleSocketHandler extends TextWebSocketHandler {
             synchronized (session) {
                 session.sendMessage(new TextMessage("{\"type\":\"READY\"}"));
             }
+            battle.reconnected(userId);
         } catch (RuntimeException exception) {
             session.close(CloseStatus.POLICY_VIOLATION);
         }
@@ -49,6 +52,9 @@ public class BattleSocketHandler extends TextWebSocketHandler {
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         Object userId = session.getAttributes().get("userId");
-        if (userId instanceof String id) events.unsubscribe(id, session);
+        if (userId instanceof String id && events.unsubscribe(id, session)) {
+            battle.disconnected(id);
+            if (events.isConnected(id)) battle.reconnected(id);
+        }
     }
 }

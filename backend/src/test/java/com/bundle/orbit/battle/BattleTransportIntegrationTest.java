@@ -248,13 +248,25 @@ class BattleTransportIntegrationTest {
             assertFalse(aliceView.path("letters").equals(aliceAfter.path("letters")));
 
             aliceSocket.socket().abort();
+            JsonNode disconnected = null;
+            for (int attempt = 0; attempt < 40; attempt++) {
+                disconnected = request("GET", "/api/battle/current", bob, null).body();
+                if (!disconnected.path("opponentReconnectDeadline").isNull()) break;
+                Thread.sleep(50);
+            }
+            assertFalse(disconnected.path("opponentReconnectDeadline").isNull());
             SocketClient reconnected = connect(alice);
             try {
-                assertEquals("READY", json.readTree(reconnected.events().next())
-                        .path("type").asText());
+                String event = json.readTree(reconnected.events().next()).path("type").asText();
+                if ("CHANGED".equals(event)) {
+                    event = json.readTree(reconnected.events().next()).path("type").asText();
+                }
+                assertEquals("READY", event);
                 JsonNode resumed = request("GET", "/api/battle/current", alice, null).body();
                 assertEquals(matchId, resumed.path("matchId").asText());
                 assertEquals(bobAfter.path("letters"), resumed.path("letters"));
+                assertEquals(true, request("GET", "/api/battle/current", bob, null)
+                        .body().path("opponentReconnectDeadline").isNull());
             } finally {
                 reconnected.socket().abort();
             }

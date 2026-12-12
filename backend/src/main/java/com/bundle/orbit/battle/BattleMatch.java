@@ -28,6 +28,9 @@ public record BattleMatch(
         Integer winnerSeat,
         List<Integer> owlWordIds,
         List<Boolean> letterJokerUsed,
-        List<String> clues
+        List<String> clues,
+        Instant disconnect0Until,
+        Instant disconnect1Until,
+        Integer forfeitedSeat
 ) {
 }
