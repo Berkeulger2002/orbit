@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BattleRulesTest {
-    private static final BattleSettings SETTINGS = new BattleSettings(10, 18, 2, 10);
+    private static final BattleSettings SETTINGS = new BattleSettings(15, 2, 10);
     private static final LevelPayload LEVEL = new LevelPayload(1, 1, "2026-12-11", "tr",
             1, "test", 3, 3,
             List.of(new LevelPayload.Cell(0, 0, 0), new LevelPayload.Cell(1, 1, 0),

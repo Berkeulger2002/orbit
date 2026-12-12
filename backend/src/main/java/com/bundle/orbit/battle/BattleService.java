@@ -33,6 +33,7 @@ import org.springframework.web.server.ResponseStatusException;
 @ConditionalOnProperty(name = "orbit.battle.enabled", havingValue = "true")
 public class BattleService {
     private static final Duration WAIT_LIMIT = Duration.ofMinutes(2);
+    private static final int MAX_EXPIRED_TURNS_PER_READ = 100;
     private final MongoTemplate mongo;
     private final BattleLevel pool;
     private final BattleEvents events;
@@ -351,8 +352,7 @@ public class BattleService {
         List<Integer> scores = new ArrayList<>(match.scores());
         scores.set(seat, scores.get(seat) + award.points());
         int turnsPlayed = match.turnsPlayed() + 1;
-        boolean finished = BattleRules.solved(match.level(), letters)
-                || turnsPlayed >= settings.maxTurns();
+        boolean finished = BattleRules.solved(match.level(), letters);
         Query guard = Query.query(Criteria.where("_id").is(matchId)
                 .and("version").is(match.version())
                 .and("status").is("ACTIVE")
@@ -417,12 +417,11 @@ public class BattleService {
     }
 
     private BattleMatch advanceExpired(BattleMatch match) {
-        for (int attempts = 0; attempts < settings.maxTurns(); attempts++) {
+        for (int attempts = 0; attempts < MAX_EXPIRED_TURNS_PER_READ; attempts++) {
             match = forfeitExpired(match);
             if (!"ACTIVE".equals(match.status()) || match.deadlineAt() == null
                     || Instant.now().isBefore(match.deadlineAt())) return match;
             int turnsPlayed = match.turnsPlayed() + 1;
-            boolean finished = turnsPlayed >= settings.maxTurns();
             BattleRules.Award award = new BattleRules.Award(match.turnSeat(), 0, 0, 0, true);
             BattleMatch saved = mongo.findAndModify(
                     Query.query(Criteria.where("_id").is(match.id())
@@ -432,11 +431,8 @@ public class BattleService {
                     new Update().set("lastAward", award)
                             .set("turnSeat", 1 - match.turnSeat())
                             .set("turnsPlayed", turnsPlayed)
-                            .set("deadlineAt", finished ? null
-                                    : match.deadlineAt().plusSeconds(settings.turnSeconds()))
-                            .set("status", finished ? "FINISHED" : "ACTIVE")
-                            .set("open", !finished)
-                            .set("winnerSeat", finished ? BattleRules.winner(match.scores()) : null)
+                            .set("deadlineAt", match.deadlineAt()
+                                    .plusSeconds(settings.turnSeconds()))
                             .inc("version", 1),
                     FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
             if (saved == null) {
@@ -546,7 +542,7 @@ public class BattleService {
         return new BattleView(match.id(), match.createdAt(), match.status(),
                 seat,
                 opponentUsername,
-                match.turnSeat(), match.version(), match.turnsPlayed(), settings.maxTurns(),
+                match.turnSeat(), match.version(), match.turnsPlayed(),
                 match.deadlineAt(), Instant.now(), match.scores(),
                 active ? match.letters() : List.of(),
                 active ? GameRules.computeStates(match.level(), match.letters()) : List.of(),

@@ -189,9 +189,10 @@ biten ve süren maçları ayrı ayrı listeler. Oyuncu adları, başlangıç zam
 puanlar, kazanan, hamle sayısı ve bölüm kimliği gösterilir. Liste sayfalıdır;
 bulmaca çözümü bu rapor API'sine gönderilmez.
 
-Sunucu 10 saniyelik turu, tek takası ve puanı yönetir. WebSocket değişikliği
-anında bildirir; bağlantı kesilirse ekran 3 saniyede bir durumu yeniler ve
-aynı oturumla maça döner. `battle-matches` koleksiyonunda bekleyen ve aktif
+Sunucu multiplayer'da 15 saniyelik turu, tek takası ve puanı yönetir; toplam
+hamle sınırı yoktur. WebSocket değişikliği anında bildirir. Bağlantı kesilen
+oyuncu 20 saniyede dönmezse kaybeder; aynı oturumla zamanında dönerse maç sürer.
+Ekran 3 saniyede bir durumu da yeniler. `battle-matches` koleksiyonunda bekleyen ve aktif
 maçlar tutulur. Deneme havuzunda 100 bölüm vardır ve çok sunuculu
 WebSocket dağıtımı henüz eklenmedi. Staging'de açmadan önce havuzun kapasitesi
 ve gerçek cihazlarda eşleşme davranışı gözden geçirilmelidir.

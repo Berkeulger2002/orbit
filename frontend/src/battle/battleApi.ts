@@ -10,7 +10,6 @@ export type BattleView = {
   turnSeat: number;
   version: number;
   turnsPlayed: number;
-  maxTurns: number;
   deadlineAt: string | null;
   serverNow: string;
   scores: number[];

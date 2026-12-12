@@ -290,7 +290,7 @@ export default function BattleOnlineApp() {
         <strong className={remaining <= 3 ? 'battle-status-time battle-status-time--urgent' : 'battle-status-time'}
           aria-label={`${remaining} saniye kaldı`}>{remaining}<small> sn</small></strong>
         <span className="battle-status-score">{match.scores[match.yourSeat]} : {match.scores[1 - match.yourSeat]}</span>
-        <span className="battle-status-turns">{match.turnsPlayed}/{match.maxTurns} hamle</span>
+        <span className="battle-status-turns">{match.turnsPlayed} hamle</span>
         <button type="button" className="battle-sound-toggle"
           aria-label={soundEnabled ? 'Sesi kapat' : 'Sesi aç'}
           aria-pressed={soundEnabled}
@@ -408,7 +408,7 @@ export default function BattleOnlineApp() {
               {' · '}{award.words} tamamlanan kelime</span>
           </div>}
           <div className="battle-turns"><span>Hamle</span>
-            <strong>{match.turnsPlayed} / {match.maxTurns}</strong></div>
+            <strong>{match.turnsPlayed}</strong></div>
           {match.status === 'FINISHED' && <div className="battle-result" role="status">
             <h2>{match.forfeitedSeat != null
               ? match.forfeitedSeat === match.yourSeat ? 'Bağlantın kesildi, kaybettin'

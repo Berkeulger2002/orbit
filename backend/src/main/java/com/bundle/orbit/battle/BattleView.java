@@ -14,7 +14,6 @@ public record BattleView(
         int turnSeat,
         int version,
         int turnsPlayed,
-        int maxTurns,
         Instant deadlineAt,
         Instant serverNow,
         List<Integer> scores,

@@ -1,6 +1,7 @@
 package com.bundle.orbit.battle;
 
 import com.bundle.orbit.game.GameRules;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -128,7 +129,7 @@ class BattleServiceIntegrationTest {
         assertFalse(after.letterJokerAvailable());
         assertTrue(battle.current(opponent).letterJokerAvailable());
         assertEquals(BattleRules.score(stored.level(), before.letters(), after.letters(),
-                before.yourSeat(), new BattleSettings(10, 18, 2, 10)).points(),
+                before.yourSeat(), new BattleSettings(15, 2, 10)).points(),
                 after.scores().get(before.yourSeat()));
         assertThrows(ResponseStatusException.class,
                 () -> battle.letterJoker(actor, started.matchId(), chosen, after.version()));
@@ -174,7 +175,7 @@ class BattleServiceIntegrationTest {
                 if (!GameRules.canSwap(stored.level(), joined.letters(), a, b)) continue;
                 var after = GameRules.applySwap(joined.letters(), a, b);
                 if (BattleRules.score(stored.level(), joined.letters(), after, 0,
-                        new BattleSettings(10, 18, 2, 10)).points() == 0) {
+                        new BattleSettings(15, 2, 10)).points() == 0) {
                     from = a;
                     to = b;
                     break;
@@ -337,12 +338,33 @@ class BattleServiceIntegrationTest {
     }
 
     @Test
-    void expiredTurnsFinishTheMatchAndBothPlayersCanResumeItsResult() {
+    void nineteenthMoveDoesNotFinishAnUnsolvedMatch() {
+        String alice = UUID.randomUUID().toString();
+        String bob = UUID.randomUUID().toString();
+        battle.join(alice);
+        BattleView started = battle.join(bob);
+        BattleMatch stored = mongo.findById(started.matchId(), BattleMatch.class);
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(started.matchId())),
+                new Update().set("turnsPlayed", 18), BattleMatch.class);
+        String actor = started.turnSeat() == started.yourSeat() ? bob : alice;
+        int[] swap = legalSwap(stored, started.letters(), true);
+        BattleView moved = battle.move(actor, started.matchId(), UUID.randomUUID().toString(),
+                started.version(), swap[0], swap[1]);
+        assertEquals(19, moved.turnsPlayed());
+        assertEquals("ACTIVE", moved.status());
+        assertNotNull(moved.deadlineAt());
+    }
+
+    @Test
+    void expiredTurnsContinueBeyondTheOldMoveLimit() {
         String alice = UUID.randomUUID().toString();
         String bob = UUID.randomUUID().toString();
         String matchId = battle.join(alice).matchId();
         BattleView started = battle.join(bob);
-        for (int turn = 0; turn < started.maxTurns(); turn++) {
+        long turnMillis = Duration.between(started.serverNow(), started.deadlineAt())
+                .toMillis();
+        assertTrue(turnMillis > 14_000 && turnMillis <= 15_000);
+        for (int turn = 0; turn < 25; turn++) {
             mongo.updateFirst(Query.query(Criteria.where("_id").is(matchId)),
                     new Update().set("deadlineAt", Instant.now().minusSeconds(1)),
                     BattleMatch.class);
@@ -350,11 +372,11 @@ class BattleServiceIntegrationTest {
         }
         BattleView forAlice = battle.current(alice);
         BattleView forBob = battle.current(bob);
-        assertEquals("FINISHED", forAlice.status());
+        assertEquals("ACTIVE", forAlice.status());
         assertEquals(forAlice.matchId(), forBob.matchId());
         assertEquals(forAlice.letters(), forBob.letters());
-        assertEquals(started.maxTurns(), forAlice.turnsPlayed());
-        assertEquals(-1, forAlice.winnerSeat());
+        assertEquals(25, forAlice.turnsPlayed());
+        assertEquals(null, forAlice.winnerSeat());
         assertEquals(List.of(0, 0), forAlice.scores());
     }
 
