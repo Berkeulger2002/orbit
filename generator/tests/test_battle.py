@@ -1,6 +1,8 @@
 import copy
 import csv
 import json
+from collections import Counter
+from itertools import combinations
 from pathlib import Path
 import subprocess
 import sys
@@ -48,24 +50,41 @@ class BattleGeneratorTest(unittest.TestCase):
                 self.assertTrue(5 <= len(level["words"]) <= 7)
                 self.assertTrue(set(check_battle_candidate(level)) <= approved)
 
+    def test_admin_batch_requires_exact_six_by_six(self):
+        config = BattleConfig(min_word_length=3, max_two_letter_words=0,
+                              layout_attempts=600, exact_6x6=True)
+        level = generate_batch(42, self.snapshot, 1, config)[0]
+        self.assertEqual((6, 6), (level["cols"], level["rows"]))
+        self.assertTrue(18 <= len(level["cells"]) <= 25)
+        self.assertTrue(5 <= len(level["words"]) <= 7)
+        check_battle_candidate(level, config)
+
     def test_packaged_demo_pool_is_valid_and_has_unique_puzzles(self):
         files = sorted((ROOT / "backend/src/main/resources/battle/pool").glob("*.json"))
-        self.assertGreaterEqual(len(files), 8)
+        self.assertEqual(len(files), 100)
         puzzles = set()
         shapes = set()
+        word_sets = []
+        word_usage = Counter()
         approved = set(approved_word_pool(self.snapshot)[1])
         for path in files:
             package = json.loads(path.read_text(encoding="utf-8"))
             level = {**package["level"], "gameType": "BATTLE",
                      "ruleVersion": "battle-v1", "generation": {}}
+            self.assertEqual((6, 6), (level["cols"], level["rows"]))
             level.update(identities(level))
             self.assertEqual(package["puzzleHash"], level["puzzleHash"])
             self.assertEqual(package["shapeHash"], level["shapeHash"])
-            self.assertTrue(set(check_battle_candidate(level)) <= approved)
+            words = set(check_battle_candidate(level))
+            self.assertTrue(words <= approved)
+            word_sets.append(words)
+            word_usage.update(words)
             puzzles.add(level["puzzleHash"])
             shapes.add(level["shapeHash"])
         self.assertEqual(len(files), len(puzzles))
         self.assertEqual(len(files), len(shapes))
+        self.assertLessEqual(max(len(a & b) for a, b in combinations(word_sets, 2)), 2)
+        self.assertLessEqual(max(word_usage.values()), 10)
 
     def test_puzzle_identity_ignores_scramble_and_seed(self):
         level = generate_battle(7, self.snapshot)

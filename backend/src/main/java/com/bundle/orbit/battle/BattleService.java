@@ -166,7 +166,8 @@ public class BattleService {
                                 new Update().set("puzzleHash", chosen.puzzleHash())
                                         .set("shapeHash", chosen.shapeHash())
                                         .set("level", chosen.level())
-                                        .set("letters", chosen.level().start()),
+                                        .set("letters", chosen.level().start())
+                                        .set("clues", chosen.clues()),
                                 FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
                     });
                     if (joined != null) {
@@ -181,7 +182,7 @@ public class BattleService {
                     UUID.randomUUID().toString(), List.of(userId), "WAITING", true,
                     null, null, null, List.of(), List.of(0, 0), 0, 0, 0,
                     now, null, null, List.of(), null, null,
-                    List.of(-1, -1), List.of(false, false)));
+                    List.of(-1, -1), List.of(false, false), null));
             events.changed(created.players());
             return view(created, userId);
         } catch (org.springframework.dao.DuplicateKeyException | com.mongodb.DuplicateKeyException exception) {
@@ -226,7 +227,7 @@ public class BattleService {
                 chosen.level(), chosen.level().start(), List.of(0, 0),
                 ThreadLocalRandom.current().nextInt(2), 0, 0, now,
                 now.plusSeconds(settings.turnSeconds()), null, List.of(), null, null,
-                List.of(-1, -1), List.of(false, false)));
+                List.of(-1, -1), List.of(false, false), chosen.clues()));
         for (String player : players) {
             mongo.insert(new BattlePlayerHistory(UUID.randomUUID().toString(),
                     player, chosen.puzzleHash(), chosen.shapeHash(), match.id(), now));
@@ -463,7 +464,9 @@ public class BattleService {
         int seat = match.players().indexOf(userId);
         int hintedWord = active ? owlWordId(match, seat) : -1;
         BattleView.OwlHint hint = hintedWord < 0 ? null : new BattleView.OwlHint(
-                hintedWord, BattleClues.forWord(match.level(), match.level().words().get(hintedWord)));
+                hintedWord, match.clues() == null
+                        ? BattleClues.forWord(match.level(), match.level().words().get(hintedWord))
+                        : match.clues().get(hintedWord));
         return new BattleView(match.id(), match.createdAt(), match.status(),
                 seat,
                 opponentUsername,

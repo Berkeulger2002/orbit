@@ -6,8 +6,10 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.ArrayList;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
@@ -15,8 +17,10 @@ import tools.jackson.databind.ObjectMapper;
 @ConditionalOnProperty(name = "orbit.battle.enabled", havingValue = "true")
 public class BattleLevel {
     private final List<PoolEntry> levels;
+    private final MongoTemplate mongo;
 
-    public BattleLevel(ObjectMapper json) throws IOException {
+    public BattleLevel(ObjectMapper json, MongoTemplate mongo) throws IOException {
+        this.mongo = mongo;
         var resources = new PathMatchingResourcePatternResolver()
                 .getResources("classpath*:battle/pool/*.json");
         var hashes = new HashSet<String>();
@@ -33,7 +37,8 @@ public class BattleLevel {
                         || !entry.shapeHash().matches("[0-9a-f]{64}")) {
                     throw new IllegalStateException("Battle bölüm sınırları geçersiz: " + resource);
                 }
-                return entry;
+                return new PoolEntry(entry.puzzleHash(), entry.shapeHash(), level,
+                        level.words().stream().map(word -> BattleClues.forWord(level, word)).toList());
             } catch (IOException exception) {
                 throw new IllegalStateException("Battle bölüm dosyası okunamadı: " + resource,
                         exception);
@@ -48,9 +53,18 @@ public class BattleLevel {
     }
 
     public List<PoolEntry> all() {
+        List<PoolEntry> all = new ArrayList<>(levels);
+        mongo.findAll(BattlePublishedLevel.class).forEach(item ->
+                all.add(new PoolEntry(item.puzzleHash(), item.shapeHash(),
+                        item.level(), item.clues())));
+        return List.copyOf(all);
+    }
+
+    public List<PoolEntry> packaged() {
         return levels;
     }
 
-    public record PoolEntry(String puzzleHash, String shapeHash, LevelPayload level) {
+    public record PoolEntry(String puzzleHash, String shapeHash, LevelPayload level,
+                            List<String> clues) {
     }
 }

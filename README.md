@@ -112,13 +112,19 @@ kullanır. Gerçek üretim için yeterli uzunluk ve kesişim çeşitliliği gere
 başlangıç karışımını ve kural sürümünü de içerir. Bu JSON dosyalarında çözüm
 bulunduğundan oyuncu API'sine doğrudan gönderilmemelidir.
 
-Yerel çevrimiçi denemede, bu üreticiyle hazırlanıp doğrulanmış sekiz farklı
+Yerel çevrimiçi denemede, bu üreticiyle hazırlanıp doğrulanmış 100 farklı 6×6
 bulmaca `backend/src/main/resources/battle/pool/` altında paketlenir. Havuz
-dosyaları çözümü içerdiğinden yalnız backend'dedir. Her maç için iki oyuncunun
+dosyaları çözümü içerdiğinden yalnız backend'dedir. Her paketli kelimenin
+baykuş ipucu vardır; 100 bölüm için mevcut onaylı kelimeler yeterli olduğundan
+veritabanına yeni kelime eklenmedi. Havuzdaki herhangi iki bölüm en fazla
+iki kelime paylaşır; tek bir kelime en fazla on bölümde geçer. Her maç
+için iki oyuncunun
 `battle-player-history` kayıtları kontrol edilir. İki oyuncu için de yeni olan
 bulmaca seçilir ve geçmiş kayıtları maçla aynı MongoDB işleminde, tahta
 istemciye gösterilmeden önce yazılır. Havuz tükenirse eski bulmaca verilmez;
-oyuncu yeni arama açamaz. Ortak yeni bölümü olmayan iki oyuncu birbirini
+oyuncu yeni arama açamaz. İki yeni oyuncu aynı eşleşmeyle 100 farklı bölüm
+oynayabilir; farklı geçmişleri olan oyuncuların ortak kalan bölüm sayısı daha
+az olabilir. Ortak yeni bölümü olmayan iki oyuncu birbirini
 eşleştirmez; diğer uygun oyuncuları beklemeye devam eder. Havuzu büyütmek için
 yeni adayların aynı kontrollerden
 geçirilip pakete eklenmesi gerekir.
@@ -163,14 +169,30 @@ vardır; rövanş yeni maç olduğu için haklar yenilenir. Baykuş, seçilen ya
 veya dikey kelimenin ipucunu yalnız kullanan oyuncuya gösterir; tur harcamaz.
 Harf jokeri yalnız kendi turunda kullanılabilir. Seçilen yanlış hücreye doğru
 harfi tahtadaki başka bir hücreyle takas ederek getirir; tur ve süre sıfırlanmaz,
-oluşan doğru harf ve kelimeler normal puanlanır. İpuçları paketlenmiş Battle
-havuzundaki kelimeler için `BattleClues` içinde tutulur; havuza yeni kelime
-eklenirse ona da ipucu eklemek gerekir.
+oluşan doğru harf ve kelimeler normal puanlanır. Paketlenmiş deneme havuzunun
+ipuçları `BattleClues` içindedir; adminin yayımladığı bölümün ipuçları ise
+bölümle birlikte MongoDB'ye kaydedilir.
+
+Admin panelindeki **Multiplayer 6×6** sekmesi günlük bölümlerden ayrıdır.
+Yerelde `VITE_ORBIT_ADMIN_PROXY=true` ile açıldığında onaylı MongoDB
+kelimelerinden **6×6 aday üret** düğmesi çalışır. Adayın başlangıcını ve
+çözümünü inceleyip her kelime için baykuş ipucu girin; **Doğrula** ardından
+**Battle havuzuna yayınla** ile `battle-levels` koleksiyonuna kaydedin. Üretici
+yerel proxy olmadan çalışan admin panelinde kullanılmaz; aynı sekmeye
+`generator/battle.py generate --seed 42 --count 1 --exact-6x6` çıktısındaki
+JSON dosyasını yükleyip yayımlayabilirsiniz. Yayınlanan bölüm yeni maçlarda
+hemen kullanılabilir; sürmekte olan maçın tahtası değişmez. Backend'de
+`ORBIT_BATTLE_ENABLED=true` olmalıdır.
+
+Admin panelindeki **Multiplayer maçları** sekmesi, `battle-matches` kayıtlarından
+biten ve süren maçları ayrı ayrı listeler. Oyuncu adları, başlangıç zamanı,
+puanlar, kazanan, hamle sayısı ve bölüm kimliği gösterilir. Liste sayfalıdır;
+bulmaca çözümü bu rapor API'sine gönderilmez.
 
 Sunucu 10 saniyelik turu, tek takası ve puanı yönetir. WebSocket değişikliği
 anında bildirir; bağlantı kesilirse ekran 3 saniyede bir durumu yeniler ve
 aynı oturumla maça döner. `battle-matches` koleksiyonunda bekleyen ve aktif
-maçlar tutulur. Deneme havuzunda yalnız sekiz bölüm vardır ve çok sunuculu
+maçlar tutulur. Deneme havuzunda 100 bölüm vardır ve çok sunuculu
 WebSocket dağıtımı henüz eklenmedi. Staging'de açmadan önce havuzun kapasitesi
 ve gerçek cihazlarda eşleşme davranışı gözden geçirilmelidir.
 

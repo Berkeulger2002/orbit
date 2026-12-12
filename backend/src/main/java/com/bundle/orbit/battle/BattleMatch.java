@@ -27,6 +27,7 @@ public record BattleMatch(
         BattleRules.Award lastAward,
         Integer winnerSeat,
         List<Integer> owlWordIds,
-        List<Boolean> letterJokerUsed
+        List<Boolean> letterJokerUsed,
+        List<String> clues
 ) {
 }

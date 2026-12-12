@@ -255,7 +255,7 @@ class BattleServiceIntegrationTest {
                 UUID.randomUUID().toString(), List.of(bob), "WAITING", true,
                 null, null, null, List.of(), List.of(0, 0), 0, 0, 0,
                 aliceWaiting.createdAt().plusMillis(1), null, null, List.of(), null, null,
-                List.of(-1, -1), List.of(false, false)));
+                List.of(-1, -1), List.of(false, false), null));
 
         BattleView bobJoined = battle.current(bob);
 

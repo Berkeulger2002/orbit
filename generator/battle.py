@@ -41,6 +41,7 @@ class BattleConfig:
     max_par: int = 14
     layout_attempts: int = 240
     candidate_count: int = 6
+    exact_6x6: bool = False
 
     def __post_init__(self):
         if not (2 <= self.min_word_length <= self.max_word_length <= 6
@@ -254,6 +255,8 @@ def generate_battle(seed, snapshot, config=BattleConfig(), exclude_shapes=()):
         if board is None:
             continue
         _, cols, rows, cells, words, solution = board
+        if config.exact_6x6 and (cols != 6 or rows != 6):
+            continue
         shuffled = choose_start(solution, words,
                                 derived_seed(seed, f"battle-start:{attempt}"),
                                 "shuffle", config.min_par, config.max_par)
@@ -312,6 +315,7 @@ def main(argv=None):
     generate.add_argument("--count", type=int, default=3)
     generate.add_argument("--snapshot", type=Path)
     generate.add_argument("--output", type=Path, default=Path("generated-battle"))
+    generate.add_argument("--exact-6x6", action="store_true")
     check = commands.add_parser("check")
     check.add_argument("files", type=Path, nargs="+")
     args = parser.parse_args(argv)
@@ -320,7 +324,9 @@ def main(argv=None):
             snapshot = (json.loads(args.snapshot.read_text(encoding="utf-8"))
                         if args.snapshot else mongo_word_snapshot(
                             os.environ.get("ORBIT_MONGODB_URI")))
-            levels = generate_batch(args.seed, snapshot, args.count)
+            config = BattleConfig(min_word_length=3, max_two_letter_words=0,
+                                  layout_attempts=600, exact_6x6=True) if args.exact_6x6 else BattleConfig()
+            levels = generate_batch(args.seed, snapshot, args.count, config)
             args.output.mkdir(parents=True, exist_ok=True)
             for level in levels:
                 path = args.output / f"{level['levelHash'][:16]}.json"

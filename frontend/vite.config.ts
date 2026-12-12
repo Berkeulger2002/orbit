@@ -5,6 +5,7 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { randomBytes } from 'node:crypto';
 
 const execFileAsync = promisify(execFile);
 
@@ -31,6 +32,40 @@ export default defineConfig(({ command, mode }) => {
     plugins: localAdminProxy ? [{
       name: 'orbit-local-candidate-generator',
       configureServer(server) {
+        server.middlewares.use('/__orbit-local/generate-battle', async (request, response) => {
+          if (request.method !== 'POST') {
+            response.writeHead(405).end();
+            return;
+          }
+          const output = await mkdtemp(join(tmpdir(), 'orbit-battle-candidates-'));
+          try {
+            const seed = randomBytes(6).readUIntBE(0, 6).toString();
+            await execFileAsync(existsSync(pythonInVenv) ? pythonInVenv : 'python3', [
+              'generator/battle.py', 'generate', '--seed', seed, '--count', '1',
+              '--exact-6x6', '--output', output,
+            ], {
+              cwd: resolve(process.cwd(), '..'),
+              env: {
+                ...process.env,
+                ORBIT_MONGODB_URI: env.ORBIT_MONGODB_URI || projectEnv.ORBIT_MONGODB_URI || localMongoUri,
+              },
+              timeout: 120_000,
+              maxBuffer: 1024 * 1024,
+            });
+            const files = (await readdir(output)).filter(file => file.endsWith('.json'));
+            const candidate = JSON.parse(await readFile(join(output, files[0]), 'utf8'));
+            response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+              .end(JSON.stringify(candidate));
+          } catch (error) {
+            const stderr = error && typeof error === 'object' && 'stderr' in error
+              && typeof error.stderr === 'string' ? error.stderr.trim() : '';
+            response.writeHead(500, { 'Content-Type': 'application/json' })
+              .end(JSON.stringify({ message: stderr.replace(/^Hata:\s*/, '').slice(0, 500)
+                || 'Battle adayı üretilemedi. Python ve Mongo bağlantısını kontrol et.' }));
+          } finally {
+            await rm(output, { recursive: true, force: true });
+          }
+        });
         server.middlewares.use('/__orbit-local/generate', async (request, response) => {
           if (request.method !== 'POST') {
             response.writeHead(405).end();
