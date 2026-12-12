@@ -25,6 +25,7 @@ public class BattleLevel {
                 PoolEntry entry = json.readValue(input, PoolEntry.class);
                 LevelPayload level = entry.level();
                 LevelContractValidator.validate(level);
+                level.words().forEach(word -> BattleClues.forWord(level, word));
                 if (level.cols() > 6 || level.rows() > 6
                         || level.words().size() < 5 || level.words().size() > 7
                         || level.cells().size() < 18 || level.cells().size() > 25

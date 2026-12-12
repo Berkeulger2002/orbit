@@ -57,6 +57,28 @@ public class BattleController {
                         request.from(), request.to()));
     }
 
+    @PostMapping("/{matchId}/owl")
+    public ResponseEntity<BattleView> owl(
+            @PathVariable String matchId,
+            @RequestHeader(value = "Authorization", required = false) String bearer,
+            @RequestBody OwlRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(battle.owl(authorization.requireUserId(bearer), matchId,
+                        request.wordId(), request.expectedVersion()));
+    }
+
+    @PostMapping("/{matchId}/letter-joker")
+    public ResponseEntity<BattleView> letterJoker(
+            @PathVariable String matchId,
+            @RequestHeader(value = "Authorization", required = false) String bearer,
+            @RequestBody LetterJokerRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(battle.letterJoker(authorization.requireUserId(bearer), matchId,
+                        request.target(), request.expectedVersion()));
+    }
+
     public record MoveRequest(String moveId, int expectedVersion, int from, int to) {
     }
+    public record OwlRequest(int wordId, int expectedVersion) { }
+    public record LetterJokerRequest(int target, int expectedVersion) { }
 }

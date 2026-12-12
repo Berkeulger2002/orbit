@@ -180,7 +180,8 @@ public class BattleService {
             BattleMatch created = mongo.insert(new BattleMatch(
                     UUID.randomUUID().toString(), List.of(userId), "WAITING", true,
                     null, null, null, List.of(), List.of(0, 0), 0, 0, 0,
-                    now, null, null, List.of(), null, null));
+                    now, null, null, List.of(), null, null,
+                    List.of(-1, -1), List.of(false, false)));
             events.changed(created.players());
             return view(created, userId);
         } catch (org.springframework.dao.DuplicateKeyException | com.mongodb.DuplicateKeyException exception) {
@@ -224,7 +225,8 @@ public class BattleService {
                 players, "ACTIVE", true, chosen.puzzleHash(), chosen.shapeHash(),
                 chosen.level(), chosen.level().start(), List.of(0, 0),
                 ThreadLocalRandom.current().nextInt(2), 0, 0, now,
-                now.plusSeconds(settings.turnSeconds()), null, List.of(), null, null));
+                now.plusSeconds(settings.turnSeconds()), null, List.of(), null, null,
+                List.of(-1, -1), List.of(false, false)));
         for (String player : players) {
             mongo.insert(new BattlePlayerHistory(UUID.randomUUID().toString(),
                     player, chosen.puzzleHash(), chosen.shapeHash(), match.id(), now));
@@ -234,6 +236,88 @@ public class BattleService {
 
     BattleView viewFor(String matchId, String userId) {
         return view(requirePlayer(matchId, userId), userId);
+    }
+
+    public BattleView owl(String userId, String matchId, int wordId, int expectedVersion) {
+        BattleMatch match = advanceExpired(requirePlayer(matchId, userId));
+        if (match.version() != expectedVersion) throw conflict("Eski oyun durumu. Yenile.");
+        if (!"ACTIVE".equals(match.status())) throw conflict("Maç aktif değil.");
+        int seat = match.players().indexOf(userId);
+        if (owlWordId(match, seat) >= 0) throw conflict("Baykuş jokerini kullandın.");
+        if (wordId < 0 || wordId >= match.level().words().size()) {
+            throw badRequest("Geçerli bir kelime seç.");
+        }
+        List<Integer> used = new ArrayList<>(List.of(owlWordId(match, 0), owlWordId(match, 1)));
+        used.set(seat, wordId);
+        BattleMatch saved = mongo.findAndModify(Query.query(Criteria.where("_id").is(matchId)
+                        .and("version").is(match.version()).and("status").is("ACTIVE")),
+                new Update().set("owlWordIds", used).inc("version", 1),
+                FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
+        if (saved == null) throw conflict("Oyun durumu değişti. Yenile.");
+        events.changed(saved.players());
+        return view(saved, userId);
+    }
+
+    public BattleView letterJoker(String userId, String matchId, int target,
+                                  int expectedVersion) {
+        BattleMatch match = advanceExpired(requirePlayer(matchId, userId));
+        if (match.version() != expectedVersion) throw conflict("Eski oyun durumu. Yenile.");
+        if (!"ACTIVE".equals(match.status())) throw conflict("Maç aktif değil.");
+        int seat = match.players().indexOf(userId);
+        if (seat != match.turnSeat()) throw conflict("Sıra rakipte.");
+        if (letterUsed(match, seat)) throw conflict("Harf jokerini kullandın.");
+        Instant now = Instant.now();
+        if (!now.isBefore(match.deadlineAt())) {
+            advanceExpired(match);
+            throw conflict("Tur süresi doldu.");
+        }
+        if (target < 0 || target >= match.letters().size()
+                || match.letters().get(target).equals(match.level().solution().get(target))) {
+            throw badRequest("Yanlış yerdeki bir harfi seç.");
+        }
+        int source = -1;
+        for (int id = 0; id < match.letters().size(); id++) {
+            if (GameRules.canSwap(match.level(), match.letters(), target, id)
+                    && match.letters().get(id).equals(match.level().solution().get(target))) {
+                if (source < 0) source = id;
+                if (match.letters().get(target).equals(match.level().solution().get(id))) {
+                    source = id;
+                    break;
+                }
+            }
+        }
+        if (source < 0) throw conflict("Bu harf için uygun takas bulunamadı.");
+
+        List<String> letters = GameRules.applySwap(match.letters(), target, source);
+        BattleRules.Award award = BattleRules.score(match.level(), match.letters(), letters,
+                seat, settings);
+        List<Integer> scores = new ArrayList<>(match.scores());
+        scores.set(seat, scores.get(seat) + award.points());
+        List<Boolean> used = new ArrayList<>(List.of(letterUsed(match, 0), letterUsed(match, 1)));
+        used.set(seat, true);
+        boolean finished = BattleRules.solved(match.level(), letters);
+        BattleMatch saved = mongo.findAndModify(Query.query(Criteria.where("_id").is(matchId)
+                        .and("version").is(match.version()).and("status").is("ACTIVE")
+                        .and("deadlineAt").gt(now)),
+                new Update().set("letters", letters).set("scores", scores)
+                        .set("letterJokerUsed", used).set("lastAward", award)
+                        .set("status", finished ? "FINISHED" : "ACTIVE")
+                        .set("open", !finished)
+                        .set("deadlineAt", finished ? null : match.deadlineAt())
+                        .set("winnerSeat", finished ? BattleRules.winner(scores) : null)
+                        .inc("version", 1),
+                FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
+        if (saved == null) throw conflict("Oyun durumu değişti veya süre doldu. Yenile.");
+        events.changed(saved.players());
+        return view(saved, userId);
+    }
+
+    private int owlWordId(BattleMatch match, int seat) {
+        return match.owlWordIds() == null ? -1 : match.owlWordIds().get(seat);
+    }
+
+    private boolean letterUsed(BattleMatch match, int seat) {
+        return match.letterJokerUsed() != null && match.letterJokerUsed().get(seat);
     }
 
     public BattleView move(String userId, String matchId, String moveId,
@@ -376,8 +460,12 @@ public class BattleService {
             BattleProfile profile = mongo.findById(opponent, BattleProfile.class);
             if (profile != null) opponentUsername = profile.username();
         }
+        int seat = match.players().indexOf(userId);
+        int hintedWord = active ? owlWordId(match, seat) : -1;
+        BattleView.OwlHint hint = hintedWord < 0 ? null : new BattleView.OwlHint(
+                hintedWord, BattleClues.forWord(match.level(), match.level().words().get(hintedWord)));
         return new BattleView(match.id(), match.createdAt(), match.status(),
-                match.players().indexOf(userId),
+                seat,
                 opponentUsername,
                 match.turnSeat(), match.version(), match.turnsPlayed(), settings.maxTurns(),
                 match.deadlineAt(), Instant.now(), match.scores(),
@@ -385,7 +473,8 @@ public class BattleService {
                 active ? GameRules.computeStates(match.level(), match.letters()) : List.of(),
                 active ? new BattleView.Board(match.level().cols(), match.level().rows(),
                         match.level().cells(), match.level().words()) : null,
-                match.lastAward(), match.winnerSeat());
+                match.lastAward(), match.winnerSeat(), active && hintedWord < 0,
+                active && !letterUsed(match, seat), hint);
     }
 
     private ResponseStatusException conflict(String message) {

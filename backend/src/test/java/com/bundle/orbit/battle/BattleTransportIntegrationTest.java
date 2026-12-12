@@ -2,6 +2,7 @@ package com.bundle.orbit.battle;
 
 import com.bundle.orbit.game.GameRules;
 import com.bundle.orbit.auth.GuestSessionDocument;
+import com.bundle.orbit.auth.GuestSessionService;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -47,6 +48,7 @@ class BattleTransportIntegrationTest {
     @Value("${local.server.port}") int port;
     @Autowired MongoTemplate mongo;
     @Autowired ObjectMapper json;
+    @Autowired GuestSessionService guestSessions;
 
     private final HttpClient client = HttpClient.newHttpClient();
 
@@ -57,6 +59,44 @@ class BattleTransportIntegrationTest {
         mongo.remove(new Query(), BattleProfile.class);
         mongo.remove(new Query(), BattleMatch.class);
         mongo.remove(new Query(), BattlePlayerHistory.class);
+    }
+
+    @Test
+    void jokerEndpointsKeepCluePrivateAndShareCorrectedBoard() throws Exception {
+        String alice = guestSessions.create().token();
+        String bob = guestSessions.create().token();
+        request("POST", "/api/battle/search", alice, null);
+        JsonNode started = request("POST", "/api/battle/search", bob, null).body();
+        String matchId = started.path("matchId").asText();
+        JsonNode aliceView = request("GET", "/api/battle/current", alice, null).body();
+        Reply hint = request("POST", "/api/battle/" + matchId + "/owl", alice,
+                "{\"wordId\":0,\"expectedVersion\":" + aliceView.path("version").asInt() + "}");
+        assertEquals(200, hint.status());
+        assertFalse(hint.body().path("owlHint").path("clue").asText().isBlank());
+        assertEquals(409, request("POST", "/api/battle/" + matchId + "/owl", alice,
+                "{\"wordId\":1,\"expectedVersion\":"
+                        + hint.body().path("version").asInt() + "}").status());
+        JsonNode bobView = request("GET", "/api/battle/current", bob, null).body();
+        assertEquals(true, bobView.path("owlHint").isNull());
+        assertEquals(true, bobView.path("owlAvailable").asBoolean());
+
+        BattleMatch stored = mongo.findById(matchId, BattleMatch.class);
+        String actor = bobView.path("turnSeat").asInt() == bobView.path("yourSeat").asInt()
+                ? bob : alice;
+        JsonNode actorView = actor.equals(bob) ? bobView : hint.body();
+        int target = 0;
+        while (stored.letters().get(target).equals(stored.level().solution().get(target))) target++;
+        Reply corrected = request("POST", "/api/battle/" + matchId + "/letter-joker",
+                actor, "{\"target\":" + target + ",\"expectedVersion\":"
+                        + actorView.path("version").asInt() + "}");
+        assertEquals(200, corrected.status());
+        assertEquals(stored.level().solution().get(target),
+                corrected.body().path("letters").get(target).asText());
+        assertEquals(0, corrected.body().path("turnsPlayed").asInt());
+        assertEquals(false, corrected.body().path("letterJokerAvailable").asBoolean());
+        assertEquals(corrected.body().path("letters"),
+                request("GET", "/api/battle/current", actor.equals(alice) ? bob : alice,
+                        null).body().path("letters"));
     }
 
     @Test
@@ -118,8 +158,8 @@ class BattleTransportIntegrationTest {
             assertEquals(secondId, request("GET", "/api/battle/current", alice, null)
                     .body().path("matchId").asText());
         } finally {
-            aliceSocket.socket().sendClose(WebSocket.NORMAL_CLOSURE, "done").join();
-            bobSocket.socket().sendClose(WebSocket.NORMAL_CLOSURE, "done").join();
+            aliceSocket.socket().abort();
+            bobSocket.socket().abort();
         }
     }
 
@@ -175,7 +215,7 @@ class BattleTransportIntegrationTest {
             assertEquals(aliceAfter.path("version"), bobAfter.path("version"));
             assertFalse(aliceView.path("letters").equals(aliceAfter.path("letters")));
 
-            aliceSocket.socket().sendClose(WebSocket.NORMAL_CLOSURE, "done").join();
+            aliceSocket.socket().abort();
             SocketClient reconnected = connect(alice);
             try {
                 assertEquals("READY", json.readTree(reconnected.events().next())
@@ -184,13 +224,11 @@ class BattleTransportIntegrationTest {
                 assertEquals(matchId, resumed.path("matchId").asText());
                 assertEquals(bobAfter.path("letters"), resumed.path("letters"));
             } finally {
-                reconnected.socket().sendClose(WebSocket.NORMAL_CLOSURE, "done").join();
+                reconnected.socket().abort();
             }
         } finally {
-            if (!aliceSocket.socket().isOutputClosed()) {
-                aliceSocket.socket().sendClose(WebSocket.NORMAL_CLOSURE, "done").join();
-            }
-            bobSocket.socket().sendClose(WebSocket.NORMAL_CLOSURE, "done").join();
+            aliceSocket.socket().abort();
+            bobSocket.socket().abort();
         }
     }
 

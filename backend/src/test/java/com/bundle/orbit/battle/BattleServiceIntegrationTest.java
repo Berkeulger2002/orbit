@@ -49,6 +49,75 @@ class BattleServiceIntegrationTest {
     }
 
     @Test
+    void owlClueIsPrivateAndEachPlayerHasOneUse() {
+        String alice = UUID.randomUUID().toString();
+        String bob = UUID.randomUUID().toString();
+        battle.join(alice);
+        BattleView started = battle.join(bob);
+        BattleView forAlice = battle.current(alice);
+        BattleView hinted = battle.owl(alice, started.matchId(), 0, forAlice.version());
+        assertFalse(hinted.owlAvailable());
+        assertNotNull(hinted.owlHint());
+        assertEquals(0, hinted.owlHint().wordId());
+        assertFalse(hinted.owlHint().clue().isBlank());
+        assertEquals(started.turnsPlayed(), hinted.turnsPlayed());
+        assertEquals(started.letters(), hinted.letters());
+        BattleView forBob = battle.current(bob);
+        assertTrue(forBob.owlAvailable());
+        assertEquals(null, forBob.owlHint());
+        assertThrows(ResponseStatusException.class,
+                () -> battle.owl(alice, started.matchId(), 1, hinted.version()));
+        BattleView bobHint = battle.owl(bob, started.matchId(), 1, forBob.version());
+        assertEquals(1, bobHint.owlHint().wordId());
+        assertFalse(bobHint.owlAvailable());
+        assertEquals(0, battle.current(alice).owlHint().wordId());
+    }
+
+    @Test
+    void letterJokerCorrectsSelectedCellWithoutSpendingTurnAndIsPerPlayer() {
+        String alice = UUID.randomUUID().toString();
+        String bob = UUID.randomUUID().toString();
+        battle.join(alice);
+        BattleView started = battle.join(bob);
+        BattleMatch stored = mongo.findById(started.matchId(), BattleMatch.class);
+        String actor = started.turnSeat() == started.yourSeat() ? bob : alice;
+        String opponent = actor.equals(alice) ? bob : alice;
+        BattleView before = battle.current(actor);
+        int target = 0;
+        while (before.letters().get(target).equals(stored.level().solution().get(target))) target++;
+        int chosen = target;
+        ResponseStatusException invalid = assertThrows(ResponseStatusException.class,
+                () -> battle.letterJoker(actor, started.matchId(), -1, before.version()));
+        assertEquals(400, invalid.getStatusCode().value());
+
+        BattleView after = battle.letterJoker(actor, started.matchId(), chosen, before.version());
+        assertEquals(stored.level().solution().get(chosen), after.letters().get(chosen));
+        assertEquals(before.turnsPlayed(), after.turnsPlayed());
+        assertEquals(before.turnSeat(), after.turnSeat());
+        assertEquals(before.deadlineAt(), after.deadlineAt());
+        assertEquals(1, after.version() - before.version());
+        assertFalse(after.letterJokerAvailable());
+        assertTrue(battle.current(opponent).letterJokerAvailable());
+        assertEquals(BattleRules.score(stored.level(), before.letters(), after.letters(),
+                before.yourSeat(), new BattleSettings(10, 18, 2, 10)).points(),
+                after.scores().get(before.yourSeat()));
+        assertThrows(ResponseStatusException.class,
+                () -> battle.letterJoker(actor, started.matchId(), chosen, after.version()));
+
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(started.matchId())),
+                new Update().set("deadlineAt", Instant.now().minusSeconds(1)), BattleMatch.class);
+        BattleView opponentTurn = battle.current(opponent);
+        assertEquals(opponentTurn.yourSeat(), opponentTurn.turnSeat());
+        int otherTarget = 0;
+        while (opponentTurn.letters().get(otherTarget)
+                .equals(stored.level().solution().get(otherTarget))) otherTarget++;
+        BattleView afterOpponent = battle.letterJoker(opponent, started.matchId(),
+                otherTarget, opponentTurn.version());
+        assertFalse(afterOpponent.letterJokerAvailable());
+        assertFalse(battle.current(actor).letterJokerAvailable());
+    }
+
+    @Test
     void twoPlayersShareBoardAndARepeatedMoveCannotScoreAgain() {
         String alice = UUID.randomUUID().toString();
         String bob = UUID.randomUUID().toString();
@@ -185,7 +254,8 @@ class BattleServiceIntegrationTest {
         BattleMatch bobWaiting = mongo.insert(new BattleMatch(
                 UUID.randomUUID().toString(), List.of(bob), "WAITING", true,
                 null, null, null, List.of(), List.of(0, 0), 0, 0, 0,
-                aliceWaiting.createdAt().plusMillis(1), null, null, List.of(), null, null));
+                aliceWaiting.createdAt().plusMillis(1), null, null, List.of(), null, null,
+                List.of(-1, -1), List.of(false, false)));
 
         BattleView bobJoined = battle.current(bob);
 

@@ -22,8 +22,12 @@ public record BattleView(
         List<GameRules.CellState> states,
         Board board,
         BattleRules.Award lastAward,
-        Integer winnerSeat
+        Integer winnerSeat,
+        boolean owlAvailable,
+        boolean letterJokerAvailable,
+        OwlHint owlHint
 ) {
+    public record OwlHint(int wordId, String clue) { }
     public record Board(int cols, int rows, List<LevelPayload.Cell> cells,
                         List<LevelPayload.Word> words) {
     }
