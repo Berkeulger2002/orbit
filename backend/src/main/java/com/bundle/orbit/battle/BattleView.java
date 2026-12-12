@@ -10,6 +10,7 @@ public record BattleView(
         Instant createdAt,
         String status,
         int yourSeat,
+        String opponentUsername,
         int turnSeat,
         int version,
         int turnsPlayed,

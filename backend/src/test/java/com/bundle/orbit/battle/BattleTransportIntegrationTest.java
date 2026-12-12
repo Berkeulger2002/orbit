@@ -1,6 +1,7 @@
 package com.bundle.orbit.battle;
 
 import com.bundle.orbit.game.GameRules;
+import com.bundle.orbit.auth.GuestSessionDocument;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -17,6 +18,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
@@ -48,7 +52,75 @@ class BattleTransportIntegrationTest {
 
     @AfterEach
     void cleanIsolatedDatabase() {
-        mongo.getDb().drop();
+        mongo.remove(new Query(), GuestSessionDocument.class);
+        mongo.remove(new Query(), BattleInvite.class);
+        mongo.remove(new Query(), BattleProfile.class);
+        mongo.remove(new Query(), BattleMatch.class);
+        mongo.remove(new Query(), BattlePlayerHistory.class);
+    }
+
+    @Test
+    void usernameInviteAndRematchReachBothSocketsWithANewPuzzle() throws Exception {
+        String alice = request("POST", "/api/auth/guest", null, null)
+                .body().path("token").asText();
+        String bob = request("POST", "/api/auth/guest", null, null)
+                .body().path("token").asText();
+        SocketClient aliceSocket = connect(alice);
+        SocketClient bobSocket = connect(bob);
+        try {
+            assertEquals("READY", json.readTree(aliceSocket.events().next()).path("type").asText());
+            assertEquals("READY", json.readTree(bobSocket.events().next()).path("type").asText());
+            assertEquals(200, request("PUT", "/api/battle/username", alice,
+                    "{\"username\":\"alice\"}").status());
+            assertEquals(200, request("PUT", "/api/battle/username", bob,
+                    "{\"username\":\"bob\"}").status());
+
+            Reply invite = request("POST", "/api/battle/invite", alice,
+                    "{\"username\":\"bob\"}");
+            String inviteId = invite.body().path("id").asText();
+            assertEquals(200, invite.status());
+            assertEquals("CHANGED", json.readTree(bobSocket.events().next()).path("type").asText());
+            assertEquals("CHANGED", json.readTree(aliceSocket.events().next()).path("type").asText());
+            assertEquals(inviteId, request("GET", "/api/battle/lobby", bob, null)
+                    .body().path("incoming").get(0).path("id").asText());
+
+            Reply accepted = request("POST", "/api/battle/invites/" + inviteId + "/accept",
+                    bob, null);
+            assertEquals(200, accepted.status());
+            assertEquals("ACTIVE", accepted.body().path("status").asText());
+            assertEquals("alice", accepted.body().path("opponentUsername").asText());
+            assertEquals("CHANGED", json.readTree(bobSocket.events().next()).path("type").asText());
+            assertEquals("CHANGED", json.readTree(aliceSocket.events().next()).path("type").asText());
+            String firstId = accepted.body().path("matchId").asText();
+            BattleMatch first = mongo.findById(firstId, BattleMatch.class);
+            assertNotNull(first);
+            mongo.updateFirst(Query.query(Criteria.where("_id").is(firstId)),
+                    new Update().set("status", "FINISHED").set("open", false),
+                    BattleMatch.class);
+
+            Reply rematchRequest = request("POST", "/api/battle/" + firstId + "/rematch",
+                    alice, null);
+            assertEquals(200, rematchRequest.status());
+            assertFalse(rematchRequest.body().path("invite").path("id").asText().isBlank());
+            assertEquals("CHANGED", json.readTree(bobSocket.events().next()).path("type").asText());
+            assertEquals("CHANGED", json.readTree(aliceSocket.events().next()).path("type").asText());
+
+            Reply rematch = request("POST", "/api/battle/" + firstId + "/rematch",
+                    bob, null);
+            assertEquals(200, rematch.status());
+            assertEquals("ACTIVE", rematch.body().path("match").path("status").asText());
+            assertEquals("CHANGED", json.readTree(bobSocket.events().next()).path("type").asText());
+            assertEquals("CHANGED", json.readTree(aliceSocket.events().next()).path("type").asText());
+            String secondId = rematch.body().path("match").path("matchId").asText();
+            BattleMatch second = mongo.findById(secondId, BattleMatch.class);
+            assertNotNull(second);
+            assertFalse(first.puzzleHash().equals(second.puzzleHash()));
+            assertEquals(secondId, request("GET", "/api/battle/current", alice, null)
+                    .body().path("matchId").asText());
+        } finally {
+            aliceSocket.socket().sendClose(WebSocket.NORMAL_CLOSURE, "done").join();
+            bobSocket.socket().sendClose(WebSocket.NORMAL_CLOSURE, "done").join();
+        }
     }
 
     @Test

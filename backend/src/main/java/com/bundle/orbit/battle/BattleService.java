@@ -207,6 +207,35 @@ public class BattleService {
         return choices.get(ThreadLocalRandom.current().nextInt(choices.size()));
     }
 
+    BattleMatch createDirectMatch(List<String> players, Instant now) {
+        if (players.size() != 2 || players.get(0).equals(players.get(1))) {
+            throw badRequest("İki farklı oyuncu gerekli.");
+        }
+        if (openFor(players.get(0)) != null || openFor(players.get(1)) != null) {
+            throw conflict("Oyunculardan biri başka bir maçta veya rakip arıyor.");
+        }
+        BattleLevel.PoolEntry chosen;
+        try {
+            chosen = chooseLevel(players);
+        } catch (NoFreshLevelException exception) {
+            throw conflict("İki oyuncu için yeni Battle bölümü kalmadı.");
+        }
+        BattleMatch match = mongo.insert(new BattleMatch(UUID.randomUUID().toString(),
+                players, "ACTIVE", true, chosen.puzzleHash(), chosen.shapeHash(),
+                chosen.level(), chosen.level().start(), List.of(0, 0),
+                ThreadLocalRandom.current().nextInt(2), 0, 0, now,
+                now.plusSeconds(settings.turnSeconds()), null, List.of(), null, null));
+        for (String player : players) {
+            mongo.insert(new BattlePlayerHistory(UUID.randomUUID().toString(),
+                    player, chosen.puzzleHash(), chosen.shapeHash(), match.id(), now));
+        }
+        return match;
+    }
+
+    BattleView viewFor(String matchId, String userId) {
+        return view(requirePlayer(matchId, userId), userId);
+    }
+
     public BattleView move(String userId, String matchId, String moveId,
                            int expectedVersion, int from, int to) {
         if (moveId == null || !moveId.matches("[0-9a-fA-F-]{36}")) {
@@ -341,8 +370,15 @@ public class BattleService {
     private BattleView view(BattleMatch match, String userId) {
         boolean active = !"WAITING".equals(match.status())
                 && !"CANCELLED".equals(match.status());
+        String opponentUsername = null;
+        if (match.players().size() == 2) {
+            String opponent = match.players().get(1 - match.players().indexOf(userId));
+            BattleProfile profile = mongo.findById(opponent, BattleProfile.class);
+            if (profile != null) opponentUsername = profile.username();
+        }
         return new BattleView(match.id(), match.createdAt(), match.status(),
                 match.players().indexOf(userId),
+                opponentUsername,
                 match.turnSeat(), match.version(), match.turnsPlayed(), settings.maxTurns(),
                 match.deadlineAt(), Instant.now(), match.scores(),
                 active ? match.letters() : List.of(),
