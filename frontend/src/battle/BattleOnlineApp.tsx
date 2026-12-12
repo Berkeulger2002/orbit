@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Board from '../game/components/Board.tsx';
 import { withSession } from '../game/gameFlow.ts';
 import type { Session } from '../api.ts';
@@ -8,6 +8,7 @@ import { acceptBattleInvite, battleLobby, battleMove, battleSocketUrl,
   useBattleLetterJoker, useBattleOwl,
   type BattleLobby, type BattleView } from './battleApi.ts';
 import { remainingBattleSeconds } from './battleClock.ts';
+import { playBattleTick, playBattleTurn, unlockBattleSound } from './battleSound.ts';
 import './battle.css';
 
 type ReceivedBattleView = BattleView & { receivedAt: number };
@@ -33,6 +34,9 @@ export default function BattleOnlineApp() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [clock, setClock] = useState(Date.now());
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const lastTurn = useRef<string | null>(null);
+  const lastTick = useRef<string | null>(null);
 
   const accept = useCallback((view: BattleView | null) => {
     const received = view && { ...view, receivedAt: Date.now() };
@@ -66,6 +70,14 @@ export default function BattleOnlineApp() {
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 200);
     return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    window.addEventListener('pointerdown', unlockBattleSound);
+    window.addEventListener('keydown', unlockBattleSound);
+    return () => {
+      window.removeEventListener('pointerdown', unlockBattleSound);
+      window.removeEventListener('keydown', unlockBattleSound);
+    };
   }, []);
 
   useEffect(() => {
@@ -233,12 +245,29 @@ export default function BattleOnlineApp() {
     match.serverNow, match.receivedAt, clock) : 0;
   const playing = match?.status === 'ACTIVE';
   const yourTurn = playing && match.turnSeat === match.yourSeat;
+  const turnKey = playing ? `${match.matchId}:${match.turnSeat}:${match.turnsPlayed}` : null;
+  useEffect(() => {
+    if (!turnKey || !match) return;
+    if (lastTurn.current !== turnKey) {
+      lastTurn.current = turnKey;
+      if (soundEnabled) playBattleTurn(match.turnSeat === match.yourSeat);
+    }
+  }, [turnKey, match?.yourSeat, soundEnabled]);
+  useEffect(() => {
+    if (!playing || !match || remaining < 1 || remaining > 3) return;
+    const tickKey = `${match.matchId}:${match.deadlineAt}:${remaining}`;
+    if (lastTick.current !== tickKey) {
+      lastTick.current = tickKey;
+      if (soundEnabled) playBattleTick();
+    }
+  }, [playing, match?.matchId, match?.deadlineAt, remaining, soundEnabled]);
   const award = match?.lastAward;
   const winner = match?.winnerSeat;
   const canAcceptInvite = !match || match.status === 'CANCELLED'
     || match.status === 'FINISHED';
 
-  return <div className="app-shell print-game battle-local battle-online">
+  return <div className={`app-shell print-game battle-local battle-online ${playing
+    ? 'battle-online--active' : match?.status === 'FINISHED' ? 'battle-online--finished' : ''}`}>
     <div className="paper-texture" aria-hidden="true" />
     <header className="topbar battle-topbar">
       <a className="brand" href="/" aria-label="Tek oyunculu Orbit'e dön">
@@ -253,6 +282,22 @@ export default function BattleOnlineApp() {
         <h1>Orbit Battle</h1>
         <p>Rakip bul, ortak tahtada sırayla birer takas yap.</p>
       </div>
+
+      {playing && <div className="battle-match-status" aria-label="Maç süresi ve skor">
+        <span className={yourTurn ? 'battle-turn-label battle-turn-label--yours' : 'battle-turn-label'}>
+          {yourTurn ? 'Sıra sende' : 'Sıra rakipte'}
+        </span>
+        <strong className={remaining <= 3 ? 'battle-status-time battle-status-time--urgent' : 'battle-status-time'}
+          aria-label={`${remaining} saniye kaldı`}>{remaining}<small> sn</small></strong>
+        <span className="battle-status-score">{match.scores[match.yourSeat]} : {match.scores[1 - match.yourSeat]}</span>
+        <span className="battle-status-turns">{match.turnsPlayed}/{match.maxTurns} hamle</span>
+        <button type="button" className="battle-sound-toggle"
+          aria-label={soundEnabled ? 'Sesi kapat' : 'Sesi aç'}
+          aria-pressed={soundEnabled}
+          onClick={() => { unlockBattleSound(); setSoundEnabled(value => !value); }}>
+          {soundEnabled ? '🔊' : '🔇'}
+        </button>
+      </div>}
 
       {match?.board && <section className="battle-board-panel" aria-label="Ortak oyun tahtası">
         <Board level={match.board} letters={match.letters} serverStates={match.states}
@@ -293,7 +338,7 @@ export default function BattleOnlineApp() {
             <p>{match.owlHint.clue}</p>
           </div>}
         </section>}
-        <section className="battle-social" aria-label="Oyuncu ve maç istekleri">
+        {!playing && <section className="battle-social" aria-label="Oyuncu ve maç istekleri">
           {lobby?.username ? <p className="battle-username">Kullanıcı adın: <strong>@{lobby.username}</strong></p>
             : <form onSubmit={event => { event.preventDefault(); saveUsername(); }}>
               <label htmlFor="battle-username">Kullanıcı adın</label>
@@ -331,7 +376,7 @@ export default function BattleOnlineApp() {
             </div>
             {!canAcceptInvite && <small>Önce mevcut aramayı veya maçı bitir.</small>}
           </div>)}
-        </section>
+        </section>}
         {!match || match.status === 'CANCELLED' ? <div className="battle-lobby">
           <h2>Rakibini bul</h2>
           <p>Başka bir cihazdan Battle açan oyuncuyla eşleşeceksin.</p>
@@ -360,10 +405,6 @@ export default function BattleOnlineApp() {
           </div>}
           <div className="battle-turns"><span>Hamle</span>
             <strong>{match.turnsPlayed} / {match.maxTurns}</strong></div>
-          {playing && <div className="battle-clock" aria-live="off">
-            <span>{yourTurn ? 'Senin süren' : 'Rakibin süresi'}</span>
-            <strong>{remaining}</strong>
-          </div>}
           {match.status === 'FINISHED' && <div className="battle-result" role="status">
             <h2>{winner === -1 ? 'Berabere!' : winner === match.yourSeat
               ? 'Kazandın!' : 'Rakip kazandı'}</h2>
