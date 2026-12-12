@@ -5,6 +5,7 @@ import type { Session } from '../api.ts';
 import { acceptBattleInvite, battleLobby, battleMove, battleSocketUrl,
   cancelBattleInvite, cancelBattleSearch, currentBattle, declineBattleInvite,
   inviteBattlePlayer, requestBattleRematch, searchBattle, setBattleUsername,
+  useBattleLetterJoker, useBattleOwl,
   type BattleLobby, type BattleView } from './battleApi.ts';
 import { remainingBattleSeconds } from './battleClock.ts';
 import './battle.css';
@@ -28,6 +29,7 @@ export default function BattleOnlineApp() {
   const [opponentInput, setOpponentInput] = useState('');
   const [notice, setNotice] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
+  const [jokerMode, setJokerMode] = useState<'owl' | 'letter' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [clock, setClock] = useState(Date.now());
@@ -60,6 +62,7 @@ export default function BattleOnlineApp() {
 
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => { setSelected(null); }, [match?.matchId, match?.version]);
+  useEffect(() => { setJokerMode(null); }, [match?.matchId]);
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 200);
     return () => window.clearInterval(timer);
@@ -203,6 +206,29 @@ export default function BattleOnlineApp() {
     } finally { setBusy(false); }
   }
 
+  function owl(wordId: number) {
+    if (!match) return;
+    void action(async () => {
+      const result = await withSession(ready => useBattleOwl(ready, match, wordId));
+      if (!result.value) throw new Error('İpucu alınamadı.');
+      accept(result.value);
+      setJokerMode(null);
+      setNotice('Baykuş ipucunu gösterdi.');
+    }, 'İpucu alınamadı.');
+  }
+
+  function letterJoker(target: number) {
+    if (!match) return;
+    void action(async () => {
+      const result = await withSession(ready =>
+        useBattleLetterJoker(ready, match, target));
+      if (!result.value) throw new Error('Harf jokeri kullanılamadı.');
+      accept(result.value);
+      setJokerMode(null);
+      setNotice('Doğru harf takasla yerine getirildi.');
+    }, 'Harf jokeri kullanılamadı.');
+  }
+
   const remaining = match ? remainingBattleSeconds(match.deadlineAt,
     match.serverNow, match.receivedAt, clock) : 0;
   const playing = match?.status === 'ACTIVE';
@@ -230,10 +256,43 @@ export default function BattleOnlineApp() {
 
       {match?.board && <section className="battle-board-panel" aria-label="Ortak oyun tahtası">
         <Board level={match.board} letters={match.letters} serverStates={match.states}
-          selected={selected} onCell={yourTurn && !busy ? id => void onCell(id) : undefined} />
+          selected={selected} onCell={yourTurn && !busy
+            ? jokerMode === 'letter' ? letterJoker : id => void onCell(id)
+            : undefined} />
       </section>}
 
       <aside className="battle-sidebar battle-online-sidebar" aria-label="Maç durumu">
+        {match?.status === 'ACTIVE' && <section className="battle-jokers" aria-label="Jokerler">
+          <h2>Jokerler</h2>
+          <div className="battle-joker-buttons">
+            <button type="button" aria-pressed={jokerMode === 'letter'}
+              disabled={busy || !yourTurn || !match.letterJokerAvailable}
+              onClick={() => { setSelected(null); setJokerMode(jokerMode === 'letter' ? null : 'letter'); }}>
+              🔤 Harf jokeri <span>{match.letterJokerAvailable ? '1' : '0'}</span>
+            </button>
+            <button type="button" aria-pressed={jokerMode === 'owl'}
+              disabled={busy || !match.owlAvailable}
+              onClick={() => { setSelected(null); setJokerMode(jokerMode === 'owl' ? null : 'owl'); }}>
+              🦉 Baykuş <span>{match.owlAvailable ? '1' : '0'}</span>
+            </button>
+          </div>
+          {jokerMode === 'letter' && <p>Doğru harfi yerine getirmek için tahtada yanlış bir harfe dokun. Hamle hakkın azalmaz.</p>}
+          {jokerMode === 'owl' && match.board && <div className="battle-word-picker">
+            <p>İpucu istediğin kelimeyi seç:</p>
+            <div>{match.board.words.map(word => {
+              const first = match.board!.cells[word.cells[0]];
+              const position = word.dir === 'H' ? `${first.y + 1}. satır`
+                : `${first.x + 1}. sütun`;
+              return <button type="button" key={word.id} disabled={busy}
+                onClick={() => owl(word.id)}>{position} · {word.dir === 'H' ? 'yatay' : 'dikey'}
+                {' · '}{word.cells.length} harf</button>;
+            })}</div>
+          </div>}
+          {match.owlHint && <div className="battle-owl-hint" role="status">
+            <strong>🦉 İpucu · {match.owlHint.wordId + 1}. kelime</strong>
+            <p>{match.owlHint.clue}</p>
+          </div>}
+        </section>}
         <section className="battle-social" aria-label="Oyuncu ve maç istekleri">
           {lobby?.username ? <p className="battle-username">Kullanıcı adın: <strong>@{lobby.username}</strong></p>
             : <form onSubmit={event => { event.preventDefault(); saveUsername(); }}>

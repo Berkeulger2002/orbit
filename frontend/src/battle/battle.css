@@ -52,3 +52,16 @@
 .battle-invite-actions,.battle-result-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 .battle-result-actions{margin-top:12px}
 @media(max-width:600px){.battle-social-row{flex-wrap:wrap}.battle-social-row input{flex-basis:100%}.battle-social-row button{width:100%}}
+.battle-jokers{display:grid;gap:12px;padding:16px;border:1px solid #d8be86;border-radius:10px;background:#fff8e8}
+.battle-jokers h2{margin:0;color:#513574;font-size:1.2rem}
+.battle-jokers p{margin:0;color:#554c5e;line-height:1.4}
+.battle-joker-buttons{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.battle-joker-buttons button,.battle-word-picker button{padding:10px;border:1px solid #7452a1;border-radius:8px;background:#653793;color:white;font:700 .9rem Georgia,serif;cursor:pointer}
+.battle-joker-buttons button[aria-pressed="true"]{outline:3px solid #e7a33f}
+.battle-joker-buttons button:disabled,.battle-word-picker button:disabled{opacity:.5;cursor:default}
+.battle-joker-buttons span{display:inline-grid;place-items:center;width:24px;height:24px;margin-left:4px;border-radius:50%;background:white;color:#513574}
+.battle-word-picker{display:grid;gap:8px}
+.battle-word-picker>div{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.battle-word-picker button{background:#fff;color:#513574;text-align:left}
+.battle-owl-hint{padding:10px;border:1px solid #d8be86;border-radius:8px;background:#fffefa;color:#513574}
+.battle-owl-hint p{margin:5px 0 0}

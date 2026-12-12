@@ -20,6 +20,9 @@ export type BattleView = {
   lastAward: { seat: number; points: number; letters: number;
     words: number; timeout: boolean } | null;
   winnerSeat: number | null;
+  owlAvailable: boolean;
+  letterJokerAvailable: boolean;
+  owlHint: { wordId: number; clue: string } | null;
 };
 
 export type BattleInvite = {
@@ -71,6 +74,14 @@ export const battleMove = (session: Session, match: BattleView, from: number, to
                            moveId: string) =>
   battleRequest(`/${encodeURIComponent(match.matchId)}/move`, session, 'POST', {
     moveId, expectedVersion: match.version, from, to,
+  });
+export const useBattleOwl = (session: Session, match: BattleView, wordId: number) =>
+  battleRequest(`/${encodeURIComponent(match.matchId)}/owl`, session, 'POST', {
+    wordId, expectedVersion: match.version,
+  });
+export const useBattleLetterJoker = (session: Session, match: BattleView, target: number) =>
+  battleRequest(`/${encodeURIComponent(match.matchId)}/letter-joker`, session, 'POST', {
+    target, expectedVersion: match.version,
   });
 
 export const battleLobby = (session: Session) =>

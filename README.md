@@ -158,6 +158,15 @@ seçilir. Deneme havuzu tükenirse eski bir bölüm tekrarlanmaz ve yeni maç
 başlatılamaz. Kullanıcı adı mevcut misafir veya host oturumuna bağlıdır;
 ayrı bir parola ve arkadaş listesi henüz yoktur.
 
+Her Battle maçında iki oyuncunun da bir **Baykuş** ve bir **Harf jokeri** hakkı
+vardır; rövanş yeni maç olduğu için haklar yenilenir. Baykuş, seçilen yatay
+veya dikey kelimenin ipucunu yalnız kullanan oyuncuya gösterir; tur harcamaz.
+Harf jokeri yalnız kendi turunda kullanılabilir. Seçilen yanlış hücreye doğru
+harfi tahtadaki başka bir hücreyle takas ederek getirir; tur ve süre sıfırlanmaz,
+oluşan doğru harf ve kelimeler normal puanlanır. İpuçları paketlenmiş Battle
+havuzundaki kelimeler için `BattleClues` içinde tutulur; havuza yeni kelime
+eklenirse ona da ipucu eklemek gerekir.
+
 Sunucu 10 saniyelik turu, tek takası ve puanı yönetir. WebSocket değişikliği
 anında bildirir; bağlantı kesilirse ekran 3 saniyede bir durumu yeniler ve
 aynı oturumla maça döner. `battle-matches` koleksiyonunda bekleyen ve aktif
