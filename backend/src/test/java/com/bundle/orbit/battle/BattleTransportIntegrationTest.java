@@ -100,6 +100,38 @@ class BattleTransportIntegrationTest {
     }
 
     @Test
+    void browserCanSaveBattleUsernameWithOriginHeader() throws Exception {
+        String token = guestSessions.create().token();
+        HttpRequest preflight = HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + port + "/api/battle/username"))
+                .header("Origin", "http://localhost:5173")
+                .header("Access-Control-Request-Method", "PUT")
+                .header("Access-Control-Request-Headers", "authorization,content-type")
+                .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                .build();
+        HttpResponse<String> preflightResponse = client.send(preflight,
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, preflightResponse.statusCode());
+        assertEquals("http://localhost:5173", preflightResponse.headers()
+                .firstValue("Access-Control-Allow-Origin").orElse(null));
+        assertEquals(true, preflightResponse.headers()
+                .firstValue("Access-Control-Allow-Methods").orElse("").contains("PUT"));
+
+        HttpRequest save = HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + port + "/api/battle/username"))
+                .header("Origin", "http://localhost:5173")
+                .header("Authorization", "Bearer " + token)
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString("{\"username\":\"elma\"}"))
+                .build();
+        HttpResponse<String> saveResponse = client.send(save,
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, saveResponse.statusCode());
+        assertEquals("http://localhost:5173", saveResponse.headers()
+                .firstValue("Access-Control-Allow-Origin").orElse(null));
+    }
+
+    @Test
     void usernameInviteAndRematchReachBothSocketsWithANewPuzzle() throws Exception {
         String alice = request("POST", "/api/auth/guest", null, null)
                 .body().path("token").asText();
