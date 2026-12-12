@@ -6,6 +6,7 @@ export type BattleView = {
   createdAt: string;
   status: 'WAITING' | 'ACTIVE' | 'FINISHED' | 'CANCELLED';
   yourSeat: number;
+  opponentUsername: string | null;
   turnSeat: number;
   version: number;
   turnsPlayed: number;
@@ -21,8 +22,27 @@ export type BattleView = {
   winnerSeat: number | null;
 };
 
-async function battleRequest(path: string, session: Session,
-                             method = 'GET', body?: unknown): Promise<BattleView | null> {
+export type BattleInvite = {
+  id: string;
+  fromUsername: string;
+  toUsername: string;
+  rematchOf: string | null;
+  expiresAt: string;
+};
+
+export type BattleLobby = {
+  username: string | null;
+  incoming: BattleInvite[];
+  outgoing: BattleInvite[];
+};
+
+export type RematchResult = {
+  invite: BattleInvite | null;
+  match: BattleView | null;
+};
+
+async function battleRequest<T = BattleView>(path: string, session: Session,
+                             method = 'GET', body?: unknown): Promise<T | null> {
   const response = await fetch(`${apiBase}/api/battle${path}`, {
     method,
     headers: {
@@ -40,7 +60,7 @@ async function battleRequest(path: string, session: Session,
       || `Battle isteği başarısız (HTTP ${response.status}).`,
       response.status);
   }
-  return response.json() as Promise<BattleView>;
+  return response.json() as Promise<T>;
 }
 
 export const currentBattle = (session: Session) => battleRequest('/current', session);
@@ -52,6 +72,21 @@ export const battleMove = (session: Session, match: BattleView, from: number, to
   battleRequest(`/${encodeURIComponent(match.matchId)}/move`, session, 'POST', {
     moveId, expectedVersion: match.version, from, to,
   });
+
+export const battleLobby = (session: Session) =>
+  battleRequest<BattleLobby>('/lobby', session);
+export const setBattleUsername = (session: Session, username: string) =>
+  battleRequest<{ username: string }>('/username', session, 'PUT', { username });
+export const inviteBattlePlayer = (session: Session, username: string) =>
+  battleRequest<BattleInvite>('/invite', session, 'POST', { username });
+export const acceptBattleInvite = (session: Session, id: string) =>
+  battleRequest(`/invites/${encodeURIComponent(id)}/accept`, session, 'POST');
+export const declineBattleInvite = (session: Session, id: string) =>
+  battleRequest<void>(`/invites/${encodeURIComponent(id)}/decline`, session, 'POST');
+export const cancelBattleInvite = (session: Session, id: string) =>
+  battleRequest<void>(`/invites/${encodeURIComponent(id)}/cancel`, session, 'POST');
+export const requestBattleRematch = (session: Session, matchId: string) =>
+  battleRequest<RematchResult>(`/${encodeURIComponent(matchId)}/rematch`, session, 'POST');
 
 export function battleSocketUrl(): string {
   const base = new URL(apiBase || window.location.origin, window.location.origin);

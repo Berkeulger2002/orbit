@@ -148,6 +148,16 @@ adresini açın. İki oyuncu da **Rakip ara** düğmesine basar. Aynı tarayıc�
 iki normal sekme aynı misafir oturumunu kullandığından eşleşmez; iki ayrı
 cihaz, tarayıcı profili veya gizli pencere kullanın.
 
+Belirli bir arkadaşla oynamak için iki oyuncu da `/battle` ekranında benzersiz
+bir kullanıcı adı kaydeder. İlk oyuncu arkadaşının tam kullanıcı adını girip
+**Maç isteği at** der; diğer oyuncu gelen isteği **Kabul et** ile başlatır veya
+reddeder. İstek beş dakika geçerlidir. Maç bitince **Tekrar oyna** aynı rakibe
+rövanş isteği gönderir; iki oyuncu da bu düğmeye basarsa ikinci basış isteği
+kabul eder. Rövanşta iki oyuncunun da daha önce görmediği başka bir bölüm
+seçilir. Deneme havuzu tükenirse eski bir bölüm tekrarlanmaz ve yeni maç
+başlatılamaz. Kullanıcı adı mevcut misafir veya host oturumuna bağlıdır;
+ayrı bir parola ve arkadaş listesi henüz yoktur.
+
 Sunucu 10 saniyelik turu, tek takası ve puanı yönetir. WebSocket değişikliği
 anında bildirir; bağlantı kesilirse ekran 3 saniyede bir durumu yeniler ve
 aynı oturumla maça döner. `battle-matches` koleksiyonunda bekleyen ve aktif

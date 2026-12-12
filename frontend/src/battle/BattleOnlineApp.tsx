@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import Board from '../game/components/Board.tsx';
 import { withSession } from '../game/gameFlow.ts';
 import type { Session } from '../api.ts';
-import { battleMove, battleSocketUrl, cancelBattleSearch, currentBattle,
-  searchBattle, type BattleView } from './battleApi.ts';
+import { acceptBattleInvite, battleLobby, battleMove, battleSocketUrl,
+  cancelBattleInvite, cancelBattleSearch, currentBattle, declineBattleInvite,
+  inviteBattlePlayer, requestBattleRematch, searchBattle, setBattleUsername,
+  type BattleLobby, type BattleView } from './battleApi.ts';
 import { remainingBattleSeconds } from './battleClock.ts';
 import './battle.css';
 
@@ -21,6 +23,10 @@ function newMoveId(): string {
 export default function BattleOnlineApp() {
   const [session, setSession] = useState<Session | null>(null);
   const [match, setMatch] = useState<ReceivedBattleView | null>(null);
+  const [lobby, setLobby] = useState<BattleLobby | null>(null);
+  const [usernameInput, setUsernameInput] = useState('');
+  const [opponentInput, setOpponentInput] = useState('');
+  const [notice, setNotice] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -41,9 +47,12 @@ export default function BattleOnlineApp() {
 
   const refresh = useCallback(async () => {
     try {
-      const result = await withSession(currentBattle);
+      const result = await withSession(async ready => Promise.all([
+        currentBattle(ready), battleLobby(ready),
+      ]));
       setSession(result.session);
-      accept(result.value);
+      accept(result.value[0]);
+      setLobby(result.value[1]);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Maç durumu alınamadı.');
     }
@@ -101,6 +110,68 @@ export default function BattleOnlineApp() {
     } finally { setBusy(false); }
   }
 
+  async function action(task: () => Promise<void>, fallback: string) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try { await task(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : fallback); }
+    finally { setBusy(false); }
+  }
+
+  function saveUsername() {
+    void action(async () => {
+      const result = await withSession(ready =>
+        setBattleUsername(ready, usernameInput));
+      if (!result.value) throw new Error('Kullanıcı adı kaydedilemedi.');
+      setSession(result.session);
+      setUsernameInput('');
+      await refresh();
+      setNotice(`Kullanıcı adın: @${result.value.username}`);
+    }, 'Kullanıcı adı kaydedilemedi.');
+  }
+
+  function sendInvite() {
+    void action(async () => {
+      const result = await withSession(ready =>
+        inviteBattlePlayer(ready, opponentInput));
+      if (!result.value) throw new Error('Maç isteği gönderilemedi.');
+      setOpponentInput('');
+      await refresh();
+      setNotice(`@${result.value.toUsername} için maç isteği gönderildi.`);
+    }, 'Maç isteği gönderilemedi.');
+  }
+
+  function respondToInvite(id: string, response: 'accept' | 'decline' | 'cancel') {
+    void action(async () => {
+      if (response === 'accept') {
+        const result = await withSession(ready => acceptBattleInvite(ready, id));
+        if (!result.value) throw new Error('Maç başlatılamadı.');
+        accept(result.value);
+      } else if (response === 'decline') {
+        await withSession(ready => declineBattleInvite(ready, id));
+      } else {
+        await withSession(ready => cancelBattleInvite(ready, id));
+      }
+      await refresh();
+      if (response === 'decline') setNotice('Maç isteği reddedildi.');
+      if (response === 'cancel') setNotice('Maç isteği iptal edildi.');
+    }, 'Maç isteği yanıtlanamadı.');
+  }
+
+  function rematch() {
+    if (!match) return;
+    void action(async () => {
+      const result = await withSession(ready =>
+        requestBattleRematch(ready, match.matchId));
+      if (!result.value) throw new Error('Rövanş isteği gönderilemedi.');
+      if (result.value.match) accept(result.value.match);
+      await refresh();
+      if (result.value.invite) setNotice('Aynı rakibe rövanş isteği gönderildi.');
+    }, 'Rövanş isteği gönderilemedi.');
+  }
+
   async function cancel() {
     if (busy) return;
     setBusy(true);
@@ -138,6 +209,8 @@ export default function BattleOnlineApp() {
   const yourTurn = playing && match.turnSeat === match.yourSeat;
   const award = match?.lastAward;
   const winner = match?.winnerSeat;
+  const canAcceptInvite = !match || match.status === 'CANCELLED'
+    || match.status === 'FINISHED';
 
   return <div className="app-shell print-game battle-local battle-online">
     <div className="paper-texture" aria-hidden="true" />
@@ -161,6 +234,45 @@ export default function BattleOnlineApp() {
       </section>}
 
       <aside className="battle-sidebar battle-online-sidebar" aria-label="Maç durumu">
+        <section className="battle-social" aria-label="Oyuncu ve maç istekleri">
+          {lobby?.username ? <p className="battle-username">Kullanıcı adın: <strong>@{lobby.username}</strong></p>
+            : <form onSubmit={event => { event.preventDefault(); saveUsername(); }}>
+              <label htmlFor="battle-username">Kullanıcı adın</label>
+              <div className="battle-social-row">
+                <input id="battle-username" value={usernameInput} maxLength={21}
+                  autoComplete="off" placeholder="Örn. oyuncu_1"
+                  onChange={event => setUsernameInput(event.target.value)} />
+                <button type="submit" disabled={busy || !usernameInput.trim()}>Kaydet</button>
+              </div>
+              <small>Bir arkadaşının seni bulması için adını belirle.</small>
+            </form>}
+          {lobby?.username && canAcceptInvite && <form
+            onSubmit={event => { event.preventDefault(); sendInvite(); }}>
+            <label htmlFor="battle-opponent">Kullanıcı adıyla rakip bul</label>
+            <div className="battle-social-row">
+              <input id="battle-opponent" value={opponentInput} maxLength={21}
+                autoComplete="off" placeholder="Rakibin kullanıcı adı"
+                onChange={event => setOpponentInput(event.target.value)} />
+              <button type="submit" disabled={busy || !opponentInput.trim()
+                || !!lobby.outgoing.length}>Maç isteği at</button>
+            </div>
+          </form>}
+          {lobby?.outgoing.map(invite => <div className="battle-invite" key={invite.id}>
+            <span>@{invite.toUsername} için {invite.rematchOf ? 'rövanş' : 'maç'} isteği bekliyor.</span>
+            <button type="button" disabled={busy}
+              onClick={() => respondToInvite(invite.id, 'cancel')}>İptal et</button>
+          </div>)}
+          {lobby?.incoming.map(invite => <div className="battle-invite" key={invite.id}>
+            <strong>@{invite.fromUsername} {invite.rematchOf ? 'rövanş' : 'maç'} istiyor.</strong>
+            <div className="battle-invite-actions">
+              <button type="button" disabled={busy || !canAcceptInvite}
+                onClick={() => respondToInvite(invite.id, 'accept')}>Kabul et</button>
+              <button type="button" disabled={busy}
+                onClick={() => respondToInvite(invite.id, 'decline')}>Reddet</button>
+            </div>
+            {!canAcceptInvite && <small>Önce mevcut aramayı veya maçı bitir.</small>}
+          </div>)}
+        </section>
         {!match || match.status === 'CANCELLED' ? <div className="battle-lobby">
           <h2>Rakibini bul</h2>
           <p>Başka bir cihazdan Battle açan oyuncuyla eşleşeceksin.</p>
@@ -175,7 +287,8 @@ export default function BattleOnlineApp() {
             {match.scores.map((score, seat) => <div key={seat}
               className={`battle-score ${playing && match.turnSeat === seat
                 ? 'battle-score--active' : ''}`}>
-              <span>{seat === match.yourSeat ? 'Sen' : 'Rakip'}</span>
+              <span>{seat === match.yourSeat ? 'Sen'
+                : match.opponentUsername ? `@${match.opponentUsername}` : 'Rakip'}</span>
               <strong>{score}</strong>
               {playing && match.turnSeat === seat && <small>{yourTurn && seat === match.yourSeat
                 ? 'Sıra sende' : 'Sıra rakipte'}</small>}
@@ -195,10 +308,15 @@ export default function BattleOnlineApp() {
           {match.status === 'FINISHED' && <div className="battle-result" role="status">
             <h2>{winner === -1 ? 'Berabere!' : winner === match.yourSeat
               ? 'Kazandın!' : 'Rakip kazandı'}</h2>
-            <button type="button" className="primary-button" disabled={busy}
-              onClick={() => void search()}>Yeniden rakip ara</button>
+            <div className="battle-result-actions">
+              <button type="button" className="primary-button" disabled={busy}
+                onClick={rematch}>Tekrar oyna</button>
+              <button type="button" disabled={busy}
+                onClick={() => void search()}>Yeni rakip ara</button>
+            </div>
           </div>}
         </>}
+        {notice && <p className="battle-notice" role="status">{notice}</p>}
         {error && <p className="battle-error" role="alert">{error}</p>}
         <p className="battle-prototype-note">Deneme sürümü. Aynı maç iki cihazda sunucu üzerinden oynanır.</p>
       </aside>
