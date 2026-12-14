@@ -1,6 +1,6 @@
 package com.bundle.orbit.stats.user;
 
-import com.bundle.orbit.run.persistence.RunDocument;
+import com.bundle.orbit.run.RunDocument;
 import com.bundle.orbit.config.GameTime;
 import com.bundle.orbit.stats.UserStatsDocument;
 import java.time.LocalDate;

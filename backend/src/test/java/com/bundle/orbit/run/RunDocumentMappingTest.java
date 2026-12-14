@@ -10,7 +10,7 @@ import org.springframework.data.mongodb.core.mapping.MongoMappingContext;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.bundle.orbit.run.persistence.RunDocument;
+import com.bundle.orbit.run.RunDocument;
 
 class RunDocumentMappingTest {
     @Test

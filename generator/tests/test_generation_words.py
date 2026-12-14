@@ -51,13 +51,13 @@ class GenerationWordsTest(unittest.TestCase):
         tiers = {word: 1 for words in available.values() for word in words}
         metadata = {
             "wordListVersion": "words-test", "seed": 42,
-            "method": "shuffle", "generatorVersion": "mixed-v4",
+            "method": "shuffle", "generatorVersion": "mixed-v6",
             "recentWordsExcluded": 1,
             "generatedAt": "2026-12-03T00:00:00Z",
         }
         level = generator.generate(42, family="handmade", lexicon=available,
                                    tiers=tiers, generation_metadata=metadata)
-        self.assertIn(len(level["words"]), (4, 5))
+        self.assertEqual(5, len(level["words"]))
         self.assertTrue(15 <= len(level["cells"]) <= 20)
         self.assertTrue(all(3 <= len(word["cells"]) <= 6 for word in level["words"]))
         self.assertNotIn("MERAK", level["generation"]["words"])

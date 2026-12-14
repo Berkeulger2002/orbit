@@ -1,5 +1,5 @@
 import type * as React from 'react';
-import { computeStates, type Level } from '../game.ts';
+import { computeStates, type CellState, type Level } from '../game.ts';
 import type { WordWave } from '../gameFlow.ts';
 
 export default function Board({
@@ -9,15 +9,19 @@ export default function Board({
                  onCell,
                  reveal = false,
                  wave = null,
+                 guideCells,
+                 serverStates,
                }: {
-  level: Level;
+  level: Level | (Pick<Level, 'cols' | 'rows' | 'cells' | 'words'> & { solution?: never });
   letters: string[];
   selected: number | null;
   onCell?: (id: number) => void;
   reveal?: boolean;
   wave?: WordWave | null;
+  guideCells?: readonly number[];
+  serverStates?: CellState[];
 }) {
-  const states = computeStates(level, letters);
+  const states = serverStates ?? computeStates(level as Level, letters);
   const occupied = new Set(
       level.cells.map(cell => `${cell.x}:${cell.y}`)
   );
@@ -60,7 +64,8 @@ export default function Board({
             const waveDelay = wave?.delays[cell.id];
             const waveActive = waveDelay !== undefined;
             const locked =
-                state === 'IN_PLACE' || reveal || !onCell;
+                state === 'IN_PLACE' || reveal || !onCell ||
+                (guideCells !== undefined && !guideCells.includes(cell.id));
 
             const label =
                 `${cell.y + 1}. satır ${cell.x + 1}. sütun, ` +
@@ -81,6 +86,7 @@ export default function Board({
                     className={
                         `cell cell--${state.toLowerCase()} ` +
                         `${selected === cell.id ? 'cell--selected' : ''} ` +
+                        `${guideCells?.includes(cell.id) ? 'cell--guided' : ''} ` +
                         `${waveActive ? 'cell--word-wave' : ''}`
                     }
                     style={

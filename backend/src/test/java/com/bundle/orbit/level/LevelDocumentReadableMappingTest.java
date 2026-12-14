@@ -69,8 +69,7 @@ class LevelDocumentReadableMappingTest {
         older.remove("solutionRows");
         older.remove("startRows");
         LevelDocument restoredOlder = converter.read(LevelDocument.class, older);
-        assertEquals(List.of("·M··", "KALE", "·S··", "·A··"),
-                restoredOlder.solutionRows());
+        assertEquals(level.solution(), restoredOlder.solution());
 
         Document retired = new Document(stored);
         retired.put("status", "RETIRED");

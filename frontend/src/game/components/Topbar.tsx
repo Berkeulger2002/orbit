@@ -74,6 +74,12 @@ export default function Topbar({ onOpenArchive, onOpenHelp, onOpenStats }: {
           </div>
 
           <div className="top-actions">
+            {import.meta.env.VITE_ORBIT_BATTLE_ENABLED === 'true' && !hostConfigured &&
+              <a className="icon-button top-action-button" href="/battle"
+                aria-label="Orbit Battle" title="Orbit Battle">
+                <span aria-hidden="true">⚔</span>
+                <span className="top-action-label">Battle</span>
+              </a>}
             {hostConfigured && <button className="icon-button top-action-button"
               type="button" aria-label="Oyunu kapat" onClick={closeHost}>
               {icon('close')}

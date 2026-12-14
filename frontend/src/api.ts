@@ -47,6 +47,13 @@ export type ArchiveResponse = {
   days: ArchiveDay[];
 };
 
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 async function request<T>(
     path: string,
     method = 'GET',
@@ -84,12 +91,13 @@ async function request<T>(
         response.status === 404 &&
         path.startsWith('/api/level/today');
 
-    throw Error(
+    throw new ApiError(
         error?.message ||
         error?.detail ||
         (missingToday
             ? 'Bugünün bulmacası hazır değil.'
-            : `${method} ${path} başarısız (HTTP ${response.status}).`)
+            : `${method} ${path} başarısız (HTTP ${response.status}).`),
+        response.status
     );
   }
 

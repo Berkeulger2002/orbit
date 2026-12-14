@@ -73,3 +73,22 @@ export function loadSession(): Session | null {
     ? session : null;
 }
 export function saveSession(session: Session): void { write('orbit:v1:guest', session); }
+export function clearSession(session: Session): void {
+  try {
+    if (loadSession()?.token === session.token) {
+      localStorage.removeItem('orbit:v1:guest');
+    }
+  } catch { /* Oturum tekrar açılmayı deneyebilir. */ }
+}
+
+const tutorialKey = 'orbit:v1:tutorial-complete';
+
+export function tutorialSeen(): boolean {
+  try { return localStorage.getItem(tutorialKey) === '1'; }
+  catch { return false; }
+}
+
+export function markTutorialSeen(): void {
+  try { localStorage.setItem(tutorialKey, '1'); }
+  catch { /* Sonraki açılışta tekrar gösterilir. */ }
+}

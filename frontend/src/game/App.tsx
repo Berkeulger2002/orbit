@@ -36,7 +36,7 @@ export default function App() {
 
         <Topbar onOpenArchive={openArchive} onOpenHelp={() => setShowHelp(true)} onOpenStats={openStats} />
 
-        <GameScreen game={game} />
+        {(!showHelp || level) && <GameScreen game={game} />}
 
         {level && progress?.offerPending && (
             <RewardModal onAccept={acceptExtraMoves} onDecline={declineExtraMoves}

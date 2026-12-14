@@ -45,4 +45,4 @@ jobs:
       - name: Generator tests
         run: |
           python3 -m pip install -r generator/requirements.txt
-          python3 -m unittest generator.tests.test_generator_cli generator.tests.test_generation_words generator.tests.test_state_cases
+          python3 -m unittest discover -s generator/tests

@@ -4,9 +4,32 @@
 .admin-header h1{font-size:clamp(2rem,4vw,3rem);line-height:1.1;margin:11px 0 9px;letter-spacing:-.05em}
 .admin-header p{margin:0;color:#5d7480;line-height:1.5}
 .admin-header a{flex:none;padding:11px 16px;color:#1d6170;text-decoration:none;border:1px solid #b7cbd1;background:#fff;border-radius:9px;font-weight:750}
-.admin-nav{display:flex;gap:8px;margin:10px 0 20px;border-bottom:1px solid #cbdcde;padding-bottom:10px}
+.admin-nav{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 20px;border-bottom:1px solid #cbdcde;padding-bottom:10px}
 .admin-nav button{border:1px solid #b7cbd1;border-radius:9px;background:#fff;color:#215461;padding:10px 16px;font:inherit;font-weight:750;cursor:pointer}
 .admin-nav button[aria-current="page"]{background:#1c6874;color:#fff;border-color:#1c6874}
+.admin-battle-match-controls{display:flex;flex-wrap:wrap;align-items:end;gap:12px 24px;color:#607b86;font-size:.9rem}
+.admin-battle-match-controls label{display:grid;gap:5px;color:#365765;font-weight:700}
+.admin-battle-match-controls select{min-height:40px;padding:7px 10px;border:1px solid #bbced3;border-radius:8px;background:#fff;color:#213c49;font:inherit}
+.admin-battle-levels{display:grid;gap:14px}
+.admin-battle-levels h2,.admin-battle-levels h3{margin:0;color:#173d4a}
+.admin-battle-levels .admin-hint{margin:0}
+.admin-battle-levels>.admin-action{width:max-content;max-width:100%;padding:0 18px}
+.admin-battle-candidate{display:grid;gap:18px;padding:18px;border:1px solid #b7cbd1;border-radius:10px;background:#fbfdfa}
+.admin-battle-previews{display:flex;flex-wrap:wrap;gap:28px}
+.admin-battle-preview{display:grid;gap:8px}
+.admin-battle-grid{display:grid;grid-template-columns:repeat(6,36px);gap:4px}
+.admin-battle-grid span{display:grid;place-items:center;width:36px;height:36px;border:1px solid #327481;border-radius:6px;background:#e5f2f1;font-weight:700}
+.admin-battle-grid span.empty{border:0;background:transparent}
+.admin-battle-clues{display:grid;gap:10px}
+.admin-battle-clues label{display:grid;gap:5px;font-weight:700}
+.admin-battle-clues input{width:100%;max-width:650px;padding:9px;border:1px solid #9dbac0;border-radius:7px;font:inherit}
+.admin-battle-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.admin-battle-actions button{min-height:42px;padding:8px 15px;border:1px solid #1c6874;border-radius:8px;background:#fff;color:#1c6874;font-weight:700;cursor:pointer}
+.admin-battle-actions .admin-action{width:auto;margin:0;background:#1c6874;color:#fff}
+.admin-battle-actions button:disabled{opacity:.5;cursor:default}
+.admin-battle-published{display:grid;gap:8px;padding:15px;border:1px solid #cbdcde;border-radius:9px}
+.admin-battle-published button{justify-self:start}
+.admin-battle-published p{margin:0;padding:8px;border-bottom:1px solid #dce8e8}
 .admin-layout{max-width:1190px;margin:auto;padding:0 24px 64px;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(310px,1fr);gap:20px;align-items:start}
 .admin-card{border:1px solid #ccdadc;border-radius:17px;background:#f9fbfa;box-shadow:0 8px 25px #2a53600d;padding:25px}
 .admin-sidebar{display:grid;gap:20px}

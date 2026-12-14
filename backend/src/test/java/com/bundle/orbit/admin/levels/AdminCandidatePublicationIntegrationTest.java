@@ -1,6 +1,7 @@
 package com.bundle.orbit.admin.levels;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.bundle.orbit.config.GameTime;
@@ -33,7 +34,8 @@ class AdminCandidatePublicationIntegrationTest {
                 + DATABASE + "?replicaSet=rsOrbit&directConnection=true");
     }
 
-    @Autowired AdminCandidatePublicationService service;
+    @Autowired AdminLevelPublicationService service;
+    @Autowired AdminStandbyLevelService standbyService;
     @Autowired MongoTemplate mongo;
 
     @AfterEach
@@ -44,7 +46,7 @@ class AdminCandidatePublicationIntegrationTest {
         LevelPayload board = fixture();
         seedWords(board);
         String date = LocalDate.now(GameTime.ZONE).plusDays(1).toString();
-        var result = service.publish(date, false, request(board, board.par()));
+        var result = service.publishCandidate(date, false, request(board, board.par(), date));
         assertEquals(date, result.date());
         List<LevelDocument> levels = mongo.findAll(LevelDocument.class);
         assertEquals(1, levels.size());
@@ -58,8 +60,47 @@ class AdminCandidatePublicationIntegrationTest {
         seedWords(board);
         String date = LocalDate.now(GameTime.ZONE).plusDays(1).toString();
         assertThrows(ResponseStatusException.class,
-                () -> service.publish(date, false, request(board, board.par() + 1)));
+                () -> service.publishCandidate(date, false, request(board, board.par() + 1, date)));
         assertEquals(0, mongo.findAll(LevelDocument.class).size());
+    }
+
+    @Test
+    void savedSpareCanBePublishedOnAnotherDay() throws Exception {
+        LevelPayload board = fixture();
+        seedWords(board);
+        String today = LocalDate.now(GameTime.ZONE).toString();
+        String originallyPlanned = LocalDate.now(GameTime.ZONE).plusDays(1).toString();
+        LevelDocument spare = standbyService.create(request(board, board.par(), originallyPlanned));
+
+        var result = service.publishStandby(today, false, spare.id());
+
+        assertEquals(today, result.date());
+        LevelDocument published = mongo.findById(spare.id(), LevelDocument.class);
+        assertEquals(today, published.date());
+        assertEquals(originallyPlanned, published.generation().targetDate());
+    }
+
+    @Test
+    void retargetedSpareCannotReuseARecentlyPublishedWord() throws Exception {
+        LevelPayload board = fixture();
+        seedWords(board);
+        String today = LocalDate.now(GameTime.ZONE).toString();
+        String yesterday = LocalDate.now(GameTime.ZONE).minusDays(1).toString();
+        mongo.insert(new LevelDocument(null, yesterday, "tr", 99, 1,
+                board.schemaVersion(), board.templateId(), board.cols(), board.rows(),
+                board.cells(), board.words(), board.solution(), board.start(),
+                board.par(), board.budget(), null, "test", 99L,
+                LevelDocument.Status.APPROVED, Instant.now(), Instant.now(), "test",
+                new LevelDocument.Generation("test", "test", 0, Instant.now(), yesterday),
+                AdminStandbyLevelService.usedWords(board.words(), board.solution())));
+        LevelDocument spare = standbyService.create(request(board, board.par(),
+                LocalDate.now(GameTime.ZONE).plusDays(1).toString()));
+
+        ResponseStatusException rejected = assertThrows(ResponseStatusException.class,
+                () -> service.publishStandby(today, false, spare.id()));
+
+        assertEquals(409, rejected.getStatusCode().value());
+        assertNull(mongo.findById(spare.id(), LevelDocument.class).date());
     }
 
     private LevelPayload fixture() throws Exception {
@@ -78,11 +119,12 @@ class AdminCandidatePublicationIntegrationTest {
         }
     }
 
-    private CreateStandbyRequest request(LevelPayload board, int par) {
+    private CreateStandbyRequest request(LevelPayload board, int par, String date) {
         return new CreateStandbyRequest("tr", board.schemaVersion(),
                 board.templateId(), board.cols(), board.rows(), board.cells(),
                 board.words(), board.solution(), board.start(), par,
                 par + 5, new LevelDocument.Difficulty(par,
-                board.cells().size(), 1, 0, 0), "test", 1L);
+                board.cells().size(), 1, 0, 0), "test", 1L,
+                new LevelDocument.Generation("test", "test", 0, Instant.now(), date));
     }
 }

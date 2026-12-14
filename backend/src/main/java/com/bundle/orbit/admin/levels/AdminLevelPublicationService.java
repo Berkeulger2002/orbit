@@ -1,8 +1,8 @@
 package com.bundle.orbit.admin.levels;
 
-import com.bundle.orbit.run.persistence.RunDocument;
+import com.bundle.orbit.run.RunDocument;
 import com.bundle.orbit.config.GameTime;
-import com.bundle.orbit.infrastructure.MongoRetry;
+import com.bundle.orbit.config.MongoRetry;
 import com.bundle.orbit.level.LevelDocument;
 import com.bundle.orbit.level.LevelPayload;
 import com.bundle.orbit.stats.daily.DailyStatsService;
@@ -76,8 +76,6 @@ public class AdminLevelPublicationService {
         if (standby == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Aday bulunamadı.");
         }
-        AdminLevelValidationHelper.requireMatchingTargetDate(standby.generation(), date);
-
         if (standby.status() == LevelDocument.Status.DRAFT) {
             standbyService.approve(standbyId);
         }
@@ -100,6 +98,12 @@ public class AdminLevelPublicationService {
         }
         AdminLevelValidationHelper.parseIsoDate(date);
         AdminLevelValidationHelper.requireMatchingTargetDate(candidate.generation(), date);
+
+        PublicationBoardValidator.validate(new LevelPayload(
+                candidate.schemaVersion(), 1, date, candidate.langCode(), 1,
+                candidate.templateId(), candidate.cols(), candidate.rows(),
+                candidate.cells(), candidate.words(), candidate.solution(),
+                candidate.start(), candidate.par(), candidate.budget()));
 
         LevelDocument draft = standbyService.create(candidate);
         standbyService.approve(draft.id());
@@ -307,6 +311,8 @@ public class AdminLevelPublicationService {
             );
         }
 
+        rejectRecentlyPublishedWords(plan, uniqueWords);
+
         if (current != null) {
             long retired = mongoTemplate.updateFirst(
                     new Query(Criteria.where("_id").is(current.id())
@@ -352,6 +358,25 @@ public class AdminLevelPublicationService {
                 plan.nextRevision(),
                 current != null
         );
+    }
+
+    private void rejectRecentlyPublishedWords(PublicationPlan plan, Set<String> words) {
+        String since = LocalDate.parse(plan.date()).minusDays(59).toString();
+        Query recent = Query.query(Criteria.where("langCode").is(plan.langCode())
+                .and("date").gte(since).lt(plan.date())
+                .and("status").in(LevelDocument.Status.APPROVED,
+                        LevelDocument.Status.RETIRED));
+        for (LevelDocument earlier : mongoTemplate.find(recent, LevelDocument.class)) {
+            List<String> earlierWords = earlier.usedWords() != null
+                    ? earlier.usedWords()
+                    : AdminStandbyLevelService.usedWords(earlier.words(), earlier.solution());
+            for (String word : earlierWords) {
+                if (words.contains(word)) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "Bu kelime son 59 günde yayımlandı: " + word);
+                }
+            }
+        }
     }
 
     private void supersedeOldRuns(PublicationPlan plan, LevelDocument previous) {

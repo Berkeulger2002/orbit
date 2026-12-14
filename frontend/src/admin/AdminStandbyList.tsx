@@ -22,6 +22,7 @@ type StandbyLevel = {
     difficulty?: { avgTier: number; elsewhereAtStart: number; repeatedLetters: number };
     wordListVersion: string | null;
     approvedAt: string | null;
+    generation?: { targetDate: string | null } | null;
 };
 
 type StandbyPage = {
@@ -270,6 +271,11 @@ export default function AdminStandbyList({ token, selectedDay, onPublished }: {
                         Par: {selected.par} · Hamle hakkı: {selected.budget} ·
                         Kelime listesi: {selected.wordListVersion || 'Belirtilmemiş'}
                     </p>
+                    {selected.generation?.targetDate && (
+                        <p className="admin-hint">
+                            İlk üretildiği tarih: {selected.generation.targetDate}
+                        </p>
+                    )}
 
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 32 }}>
                         <Board level={selected} letters={selected.start} label="Başlangıç" />
@@ -295,6 +301,13 @@ export default function AdminStandbyList({ token, selectedDay, onPublished }: {
                             onChange={event => setPublishDate(event.target.value)}
                         />
                     </label>
+                    {selected.generation?.targetDate
+                        && publishDate !== selected.generation.targetDate && (
+                        <p className="admin-hint">
+                            Bu yedek başka bir gün için üretildi. Yayın öncesinde
+                            son 59 gündeki kelime tekrarı yeniden kontrol edilir.
+                        </p>
+                    )}
                     {emergencyPublish && <p className="admin-hint">Bugünün yayımlanmış bölümü acil değiştirilecek.</p>}
                     {emergencyPublish && (
                         <p className="admin-hint">

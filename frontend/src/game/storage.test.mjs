@@ -7,7 +7,9 @@ import {
   claimExtraMoves,
   extraMovesClaimed,
   loadProgress,
+  markTutorialSeen,
   saveProgress,
+  tutorialSeen,
 } from './storage.ts';
 
 const values = new Map();
@@ -101,4 +103,10 @@ test('stale or illegal progress is rejected without clearing the extra reward', 
 test('old replay progress is not submitted as a first run', () => {
   saveProgress(demoLevel, progress([[3, 5]], null, { retryNumber: 1 }));
   assert.equal(loadProgress(demoLevel), null);
+});
+
+test('the guided lesson is shown only until it is finished or skipped', () => {
+  assert.equal(tutorialSeen(), false);
+  markTutorialSeen();
+  assert.equal(tutorialSeen(), true);
 });
