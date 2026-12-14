@@ -2,6 +2,14 @@
     encode zstd gzip
     root * /srv
 
+    handle /api/admin/levels/generate {
+        reverse_proxy 127.0.0.1:8083
+    }
+
+    handle /api/admin/battle/levels/generate {
+        reverse_proxy 127.0.0.1:8083
+    }
+
     handle /api/* {
         reverse_proxy 127.0.0.1:8082
     }

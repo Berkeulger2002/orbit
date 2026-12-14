@@ -25,6 +25,14 @@ services:
       JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1 -Xms64m -Xmx256m
     restart: unless-stopped
 
+  generator:
+    image: orbit-generator:demo
+    network_mode: host
+    env_file: runtime.env
+    environment:
+      ORBIT_GENERATOR_PORT: "8083"
+    restart: unless-stopped
+
   web:
     image: caddy:2-alpine
     network_mode: host
