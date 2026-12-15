@@ -32,6 +32,7 @@ export default function BattleOnlineApp() {
   const [usernameInput, setUsernameInput] = useState('');
   const [opponentInput, setOpponentInput] = useState('');
   const [notice, setNotice] = useState('');
+  const [visibleAwardKey, setVisibleAwardKey] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [wordWave, setWordWave] = useState<WordWave | null>(null);
   const [swapFlash, setSwapFlash] = useState<{
@@ -338,6 +339,13 @@ export default function BattleOnlineApp() {
     }
   }, [playing, match?.matchId, match?.deadlineAt, remaining, soundEnabled]);
   const award = match?.lastAward;
+  const awardKey = award && match ? `${match.matchId}:${match.turnsPlayed}` : null;
+  useEffect(() => {
+    if (!awardKey) { setVisibleAwardKey(null); return; }
+    setVisibleAwardKey(awardKey);
+    const timer = window.setTimeout(() => setVisibleAwardKey(null), 2200);
+    return () => window.clearTimeout(timer);
+  }, [awardKey]);
   const winner = match?.winnerSeat;
   const hintedWord = match?.board?.words.find(word => word.id === match.owlHint?.wordId);
   const canAcceptInvite = !match || match.status === 'CANCELLED'
@@ -387,6 +395,8 @@ export default function BattleOnlineApp() {
           selected={selected} wave={wordWave} swapped={swapFlash}
           hintedWordId={match.owlHint?.wordId}
           showHint={hintOpen && !!match.owlHint}
+          hintPicker={jokerMode === 'owl'}
+          onHintWord={jokerMode === 'owl' && !busy ? owl : undefined}
           onCell={yourTurn && !busy
             ? jokerMode === 'letter' ? letterJoker
               : jokerMode === 'owl' ? undefined : id => void onCell(id)
@@ -409,15 +419,8 @@ export default function BattleOnlineApp() {
             </button>
           </div>
           {jokerMode === 'letter' && <p>Doğru harfi yerine getirmek için tahtada yanlış bir harfe dokun. Hamle hakkın azalmaz.</p>}
-          {jokerMode === 'owl' && match.board && <div className="battle-word-picker">
-            <p>İpucu istediğin satırı veya sütunu seç:</p>
-            <div>{match.board.words.map(word => {
-              const first = match.board!.cells[word.cells[0]];
-              const position = word.dir === 'H' ? `${first.y + 1}. satır`
-                : `${first.x + 1}. sütun`;
-              return <button type="button" key={word.id} disabled={busy}
-                onClick={() => owl(word.id)}>{position} · {word.cells.length} harf</button>;
-            })}</div>
+          {jokerMode === 'owl' && <div className="battle-word-picker">
+            <p>🦉 Satırın solundaki veya sütunun üstündeki mor oka dokun.</p>
             <button type="button" onClick={() => setJokerMode(null)}>Vazgeç</button>
           </div>}
           {match.owlHint && !hintOpen && <button type="button" className="battle-hint-reopen"
@@ -500,7 +503,7 @@ export default function BattleOnlineApp() {
                 : (seat === match.yourSeat ? 'Sıra sende' : 'Sıra rakipte')}</small>}
             </div>)}
           </div>
-          {award && <div className="battle-award" key={match.version} aria-live="polite">
+          {award && visibleAwardKey === awardKey && <div className="battle-award" aria-live="polite">
             <strong>{award.timeout ? 'Süre doldu' : `+${award.points} puan`}</strong>
             <span>{award.seat === match.yourSeat ? 'Sen' : 'Rakip'} · {award.letters} yeni doğru harf
               {' · '}{award.words} tamamlanan kelime</span>

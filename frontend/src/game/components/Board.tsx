@@ -14,6 +14,8 @@ export default function Board({
                  serverStates,
                  hintedWordId = null,
                  showHint = false,
+                 hintPicker = false,
+                 onHintWord,
                }: {
   level: Level | (Pick<Level, 'cols' | 'rows' | 'cells' | 'words'> & { solution?: never });
   letters: string[];
@@ -26,7 +28,10 @@ export default function Board({
   serverStates?: CellState[];
   hintedWordId?: number | null;
   showHint?: boolean;
+  hintPicker?: boolean;
+  onHintWord?: (wordId: number) => void;
 }) {
+  const hintOffset = hintPicker ? 1 : 0;
   const states = serverStates ?? computeStates(level as Level, letters);
   const hintedWord = showHint ? level.words.find(word => word.id === hintedWordId) : null;
   const hintStart = hintedWord ? level.cells[hintedWord.cells[0]] : null;
@@ -37,9 +42,9 @@ export default function Board({
   return (
       <div className="board-wrap">
         <div
-            className="board"
+            className={`board ${hintPicker ? 'board--hint-picker' : ''}`}
             role="group"
-            aria-label="Harf bulmacası"
+            aria-label={hintPicker ? 'Baykuş ipucu için satır veya sütun oku seç' : 'Harf bulmacası'}
             style={
               {
                 '--cols': level.cols,
@@ -47,6 +52,21 @@ export default function Board({
               } as React.CSSProperties
             }
         >
+          {hintPicker && level.words.map(word => {
+            const first = level.cells[word.cells[0]];
+            const horizontal = word.dir === 'H';
+            const position = horizontal ? `${first.y + 1}. satır` : `${first.x + 1}. sütun`;
+            return <button key={`hint-${word.id}`} type="button"
+              className="battle-hint-arrow"
+              style={{ gridColumn: horizontal ? 1 : first.x + 2,
+                gridRow: horizontal ? first.y + 2 : 1 }}
+              disabled={!onHintWord}
+              onClick={() => onHintWord?.(word.id)}
+              aria-label={`${position}, ${word.cells.length} harf: Baykuş ipucunu göster`}
+              title={`${position} · ${word.cells.length} harf`}>
+              <span aria-hidden="true">{horizontal ? '→' : '↓'}</span>
+            </button>;
+          })}
           {Array.from(
               { length: level.cols * level.rows },
               (_, index) => {
@@ -58,8 +78,8 @@ export default function Board({
                         key={`slot-${index}`}
                         className="print-empty-slot"
                         style={{
-                          gridColumn: x + 1,
-                          gridRow: y + 1,
+                          gridColumn: x + 1 + hintOffset,
+                          gridRow: y + 1 + hintOffset,
                         }}
                         aria-hidden="true"
                     />
@@ -93,12 +113,13 @@ export default function Board({
                         `${selected === cell.id ? 'cell--selected' : ''} ` +
                         `${guideCells?.includes(cell.id) ? 'cell--guided' : ''} ` +
                         `${waveActive ? 'cell--word-wave' : ''} ` +
-                      `${swapActive ? 'cell--swapped' : ''}`
+                      `${swapActive ? 'cell--swapped' : ''} ` +
+                      `${hintedWord?.cells.includes(cell.id) ? 'cell--hinted' : ''}`
                     }
                     style={
                       {
-                        gridColumn: cell.x + 1,
-                        gridRow: cell.y + 1,
+                        gridColumn: cell.x + 1 + hintOffset,
+                        gridRow: cell.y + 1 + hintOffset,
                         '--word-wave-delay': `${waveDelay ?? 0}ms`,
                       } as React.CSSProperties
                     }
@@ -128,9 +149,9 @@ export default function Board({
           {hintedWord && hintStart && <span className="battle-hint-outline"
             style={{
               gridColumn: hintedWord.dir === 'H'
-                ? `${hintStart.x + 1} / span ${hintedWord.cells.length}` : hintStart.x + 1,
+                ? `${hintStart.x + 1 + hintOffset} / span ${hintedWord.cells.length}` : hintStart.x + 1 + hintOffset,
               gridRow: hintedWord.dir === 'V'
-                ? `${hintStart.y + 1} / span ${hintedWord.cells.length}` : hintStart.y + 1,
+                ? `${hintStart.y + 1 + hintOffset} / span ${hintedWord.cells.length}` : hintStart.y + 1 + hintOffset,
             }} aria-hidden="true" />}
         </div>
       </div>

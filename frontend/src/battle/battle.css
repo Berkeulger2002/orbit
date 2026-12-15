@@ -63,11 +63,7 @@
 .battle-joker-buttons button:disabled{opacity:.5;cursor:default}
 .battle-joker-buttons span{display:inline-grid;place-items:center;width:24px;height:24px;margin-left:4px;border-radius:50%;background:white;color:#513574}
 .battle-word-picker{display:grid;gap:8px;padding:12px;border:2px solid #e4b34a;border-radius:12px;background:#fff8e8;color:#422b70}
-.battle-word-picker strong{display:flex;justify-content:space-between;align-items:center;font-size:1.15rem}
-.battle-word-picker strong span{padding:4px 9px;border-radius:20px;background:#5534a4;color:#fff;font-size:.75rem}
-.battle-word-picker>div{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.battle-word-picker button{min-height:38px;border:1px solid #7452a1;border-radius:8px;background:#fff;color:#513574;font:700 .9rem Georgia,serif;cursor:pointer}
-.battle-word-picker>button{border-color:#16718a;background:#0b99b5;color:white}
+.battle-word-picker button{min-height:38px;border:1px solid #16718a;border-radius:8px;background:#0b99b5;color:white;font:700 .9rem Georgia,serif;cursor:pointer}
 .battle-word-picker button:disabled{opacity:.5;cursor:default}
 .battle-owl-hint{display:grid;gap:8px;padding:12px;border:2px solid #e4b34a;border-radius:12px;background:#fff8e8;color:#392661;box-shadow:0 6px 18px #30204b22}
 .battle-owl-hint-head{display:flex;align-items:center;gap:8px}
@@ -80,7 +76,12 @@
 .battle-owl-letter--in_place{background:#0d6879;border-color:#075364;color:#fff}
 .battle-owl-hint p{margin:0;font-weight:700;line-height:1.35}
 .battle-online .board{position:relative}
-.battle-hint-outline{position:relative;z-index:3;margin:-5px;border:4px solid #6340bd;border-radius:12px;box-shadow:0 0 0 2px #fff,0 4px 14px #34216b77;pointer-events:none}
+.battle-online.battle-local .board--hint-picker{--hint-track:44px;grid-template-columns:var(--hint-track) repeat(var(--cols),minmax(0,var(--tile)));grid-template-rows:var(--hint-track) repeat(var(--rows),var(--tile))}
+.battle-hint-arrow{z-index:4;display:grid;place-items:center;width:var(--hint-track);height:var(--hint-track);padding:0;border:2px solid white;border-radius:50%;background:#5835ad;box-shadow:0 2px 0 #34206d;color:white;font:900 1.15rem Arial,sans-serif;cursor:pointer;touch-action:manipulation}
+.battle-hint-arrow:hover,.battle-hint-arrow:focus-visible{background:#402186;outline:2px solid #eab449;outline-offset:2px}
+.battle-hint-arrow:disabled{opacity:.55;cursor:wait}
+.battle-hint-outline{position:relative;z-index:3;margin:0;border:3px solid #6340bd;border-radius:10px;box-shadow:0 0 0 2px #fff,0 4px 14px #34216b77;pointer-events:none}
+.battle-online .cell--hinted{outline:2px solid #6941b8;outline-offset:-4px}
 .battle-hint-reopen{min-height:34px;padding:6px 10px;border:1px solid #7452a1;border-radius:8px;background:#fff;color:#513574;font:700 .85rem Georgia,serif;cursor:pointer}
 .battle-match-status{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 14px;border:2px solid #9fbfc2;border-radius:9px;background:#fffefa;color:#173f4d}
 .battle-turn-label{font-weight:800;color:#6f6271}
@@ -107,7 +108,9 @@
   .battle-online--active .battle-layout{display:flex;flex:1;flex-direction:column;height:auto;min-height:0;gap:6px;padding:6px;overflow:hidden}
   .battle-online--active .battle-heading{display:none}
   .battle-online--active .battle-match-status{flex:none;gap:6px;padding:4px 7px;min-height:53px}
+  .battle-online--active .battle-match-status{order:-3}
   .battle-online--active .battle-reconnect-notice{flex:none;padding:5px 8px;font-size:.75rem}
+  .battle-online--active .battle-reconnect-notice{order:-2}
   .battle-online--active .battle-turn-label{font-size:.78rem}
   .battle-online--active .battle-status-time{font-size:1.7rem}
   .battle-online--active .battle-status-score{font-size:.95rem}
@@ -115,6 +118,7 @@
   .battle-online--active .battle-sound-toggle{min-width:36px;min-height:36px}
   .battle-online--active .battle-board-panel{flex:1;min-height:0;padding:5px;container-type:size;overflow:hidden}
   .battle-online--active .board{--tile:min(64px,calc((100cqw - 12px)/var(--cols) - 4px),calc((100cqh - 16px)/var(--rows) - 4px));gap:4px}
+  .battle-online--active .board--hint-picker{--tile:min(64px,calc((100cqw - 60px)/var(--cols) - 4px),calc((100cqh - 72px)/var(--rows) - 4px))}
   .battle-online--active .cell{min-width:0;min-height:0}
   .battle-online--active .battle-online-sidebar{display:contents}
   .battle-online--active .battle-jokers{flex:none;gap:5px;padding:7px}
@@ -123,10 +127,12 @@
   .battle-online--active .battle-joker-buttons button{min-height:39px;padding:5px}
   .battle-online--active .battle-scores,.battle-online--active .battle-turns,
   .battle-online--active .battle-prototype-note{display:none}
-  .battle-online--active .battle-award{position:absolute;z-index:3;top:70px;left:12px;right:12px;pointer-events:none;animation:battle-award-toast 2s forwards}
+  .battle-online--active .battle-award{order:-1;flex:none;gap:2px;padding:5px 8px;pointer-events:none;animation:battle-award-pop .2s both}
+  .battle-online--active .battle-award strong{font-size:.9rem}
+  .battle-online--active .battle-award span{font-size:.7rem}
   .battle-online--active .battle-notice,.battle-online--active .battle-error{margin:0;font-size:.78rem}
-  .battle-online--active .battle-word-picker{max-height:18dvh;overflow:auto;padding:7px}
-  .battle-online--active .battle-owl-hint{max-height:20dvh;overflow:auto;padding:7px;font-size:.82rem;line-height:1.25}
+  .battle-online--active .battle-word-picker{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px;font-size:.75rem}
+  .battle-online--active .battle-word-picker button{min-height:30px;white-space:nowrap}
+  .battle-online--active .battle-owl-hint{max-height:clamp(96px,22dvh,160px);overflow:auto;padding:7px;font-size:.82rem;line-height:1.25}
   .battle-online--finished:not(.battle-online--word-wave) .battle-board-panel{display:none}
 }
-@keyframes battle-award-toast{0%{opacity:0;transform:translateY(8px)}12%,72%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-8px)}}
