@@ -132,6 +132,28 @@ class BattleTransportIntegrationTest {
     }
 
     @Test
+    void resignEndpointFinishesTheMatchForBothPlayers() throws Exception {
+        String alice = guestSessions.create().token();
+        String bob = guestSessions.create().token();
+        String stranger = guestSessions.create().token();
+        request("POST", "/api/battle/search", alice, null);
+        JsonNode started = request("POST", "/api/battle/search", bob, null).body();
+        String path = "/api/battle/" + started.path("matchId").asText() + "/resign";
+
+        assertEquals(404, request("POST", path, stranger, null).status());
+        Reply resigned = request("POST", path, alice, null);
+        assertEquals(200, resigned.status());
+        assertEquals("FINISHED", resigned.body().path("status").asText());
+        assertEquals("RESIGNED", resigned.body().path("finishReason").asText());
+        assertEquals(200, request("POST", path, alice, null).status());
+        JsonNode forBob = request("GET", "/api/battle/current", bob, null).body();
+        assertEquals("FINISHED", forBob.path("status").asText());
+        assertEquals(forBob.path("yourSeat").asInt(), forBob.path("winnerSeat").asInt());
+        assertEquals("WAITING", request("POST", "/api/battle/search", bob, null)
+                .body().path("status").asText());
+    }
+
+    @Test
     void usernameInviteAndRematchReachBothSocketsWithANewPuzzle() throws Exception {
         String alice = request("POST", "/api/auth/guest", null, null)
                 .body().path("token").asText();

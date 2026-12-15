@@ -46,6 +46,14 @@ public class BattleController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/{matchId}/resign")
+    public ResponseEntity<BattleView> resign(
+            @PathVariable String matchId,
+            @RequestHeader(value = "Authorization", required = false) String bearer) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(battle.resign(authorization.requireUserId(bearer), matchId));
+    }
+
     @PostMapping("/{matchId}/move")
     public ResponseEntity<BattleView> move(
             @PathVariable String matchId,

@@ -8,13 +8,15 @@ export const isDemo = !apiBase;
 const localApiProxy = import.meta.env.DEV
     && import.meta.env.VITE_ORBIT_ADMIN_PROXY === 'true';
 
-function isPastIstanbulDay(date: string): boolean {
+export function isArchiveIstanbulDay(date: string, now = new Date()): boolean {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit',
     day: '2-digit',
-  }).formatToParts(new Date());
+  }).formatToParts(now);
   const part = (name: string) => parts.find(item => item.type === name)!.value;
-  return date < `${part('year')}-${part('month')}-${part('day')}`;
+  const yesterday = new Date(Date.UTC(Number(part('year')),
+    Number(part('month')) - 1, Number(part('day')) - 1));
+  return date < yesterday.toISOString().slice(0, 10);
 }
 
 export type Session = {
@@ -113,8 +115,10 @@ export const getLevel = () =>
 
 export const getLevelByDate = (date: string, session: Session) =>
     request<Level>(
-        `/api/archive/level?date=${encodeURIComponent(date)}` +
-        `&lang=tr&userId=${encodeURIComponent(session.userId)}`,
+        isArchiveIstanbulDay(date)
+            ? `/api/archive/level?date=${encodeURIComponent(date)}` +
+              `&lang=tr&userId=${encodeURIComponent(session.userId)}`
+            : `/api/level?date=${encodeURIComponent(date)}&lang=tr`,
         'GET', undefined, session.token
     );
 
@@ -131,7 +135,7 @@ export const createGuest = () =>
 
 export const startGame = (level: Level, session: Session) =>
     request<void>(
-        isPastIstanbulDay(level.date) ? '/api/archive/start' : '/api/start',
+        isArchiveIstanbulDay(level.date) ? '/api/archive/start' : '/api/start',
         'POST',
         {
           userId: session.userId,
@@ -153,7 +157,7 @@ export const submitResult = (
     adProof?: string
 ) =>
     request<ResultResponse>(
-        isPastIstanbulDay(level.date) ? '/api/archive/result' : '/api/result',
+        isArchiveIstanbulDay(level.date) ? '/api/archive/result' : '/api/result',
         'POST',
         {
           userId: session.userId,

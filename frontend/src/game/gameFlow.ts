@@ -79,20 +79,9 @@ export type WordWave = {
   delays: Record<number, number>;
 };
 
-export function completedWordWave(
-    level: Level,
-    before: readonly string[],
-    after: readonly string[]
-): Record<number, number> | null {
+function waveDelays(words: Level['words'], completed: Set<number>): Record<number, number> | null {
   const delays: Record<number, number> = {};
-
-  const completed = level.words.filter(
-      word =>
-          word.cells.every(id => after[id] === level.solution[id]) &&
-          !word.cells.every(id => before[id] === level.solution[id])
-  );
-
-  completed.forEach((word, wordIndex) => {
+  words.filter(word => completed.has(word.id)).forEach((word, wordIndex) => {
     word.cells.forEach((id, letterIndex) => {
       const delay = wordIndex * 90 + letterIndex * 85;
 
@@ -103,5 +92,29 @@ export function completedWordWave(
     });
   });
 
-  return completed.length > 0 ? delays : null;
+  return completed.size > 0 ? delays : null;
+}
+
+export function completedWordWave(
+    level: Level,
+    before: readonly string[],
+    after: readonly string[]
+): Record<number, number> | null {
+  const completed = new Set(level.words.filter(word =>
+      word.cells.every(id => after[id] === level.solution[id]) &&
+      !word.cells.every(id => before[id] === level.solution[id])
+  ).map(word => word.id));
+  return waveDelays(level.words, completed);
+}
+
+export function completedWordWaveFromStates(
+    words: Level['words'],
+    before: readonly string[],
+    after: readonly string[]
+): Record<number, number> | null {
+  const completed = new Set(words.filter(word =>
+      word.cells.every(id => after[id] === 'IN_PLACE') &&
+      !word.cells.every(id => before[id] === 'IN_PLACE')
+  ).map(word => word.id));
+  return waveDelays(words, completed);
 }

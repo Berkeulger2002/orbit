@@ -9,8 +9,11 @@ export default function Board({
                  onCell,
                  reveal = false,
                  wave = null,
+                 swapped = null,
                  guideCells,
                  serverStates,
+                 hintedWordId = null,
+                 showHint = false,
                }: {
   level: Level | (Pick<Level, 'cols' | 'rows' | 'cells' | 'words'> & { solution?: never });
   letters: string[];
@@ -18,10 +21,15 @@ export default function Board({
   onCell?: (id: number) => void;
   reveal?: boolean;
   wave?: WordWave | null;
+  swapped?: { sequence: string | number; cells: readonly number[] } | null;
   guideCells?: readonly number[];
   serverStates?: CellState[];
+  hintedWordId?: number | null;
+  showHint?: boolean;
 }) {
   const states = serverStates ?? computeStates(level as Level, letters);
+  const hintedWord = showHint ? level.words.find(word => word.id === hintedWordId) : null;
+  const hintStart = hintedWord ? level.cells[hintedWord.cells[0]] : null;
   const occupied = new Set(
       level.cells.map(cell => `${cell.x}:${cell.y}`)
   );
@@ -63,6 +71,7 @@ export default function Board({
             const state = states[cell.id];
             const waveDelay = wave?.delays[cell.id];
             const waveActive = waveDelay !== undefined;
+            const swapActive = swapped?.cells.includes(cell.id) ?? false;
             const locked =
                 state === 'IN_PLACE' || reveal || !onCell ||
                 (guideCells !== undefined && !guideCells.includes(cell.id));
@@ -78,16 +87,13 @@ export default function Board({
 
             return (
                 <button
-                    key={
-                      waveActive
-                          ? `${cell.id}-wave-${wave?.sequence}`
-                          : cell.id
-                    }
+                    key={`${cell.id}-${waveActive ? `wave-${wave?.sequence}` : ''}-${swapActive ? `swap-${swapped?.sequence}` : ''}`}
                     className={
                         `cell cell--${state.toLowerCase()} ` +
                         `${selected === cell.id ? 'cell--selected' : ''} ` +
                         `${guideCells?.includes(cell.id) ? 'cell--guided' : ''} ` +
-                        `${waveActive ? 'cell--word-wave' : ''}`
+                        `${waveActive ? 'cell--word-wave' : ''} ` +
+                      `${swapActive ? 'cell--swapped' : ''}`
                     }
                     style={
                       {
@@ -119,6 +125,13 @@ export default function Board({
                 </button>
             );
           })}
+          {hintedWord && hintStart && <span className="battle-hint-outline"
+            style={{
+              gridColumn: hintedWord.dir === 'H'
+                ? `${hintStart.x + 1} / span ${hintedWord.cells.length}` : hintStart.x + 1,
+              gridRow: hintedWord.dir === 'V'
+                ? `${hintStart.y + 1} / span ${hintedWord.cells.length}` : hintStart.y + 1,
+            }} aria-hidden="true" />}
         </div>
       </div>
   );

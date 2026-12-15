@@ -8,9 +8,9 @@ export default function GameScreen({ game }: {
 }) {
   const {
     loading, error, boot, requestedDate, level, progress,
-    todayDate, letters, selected, chooseCell, wordWave,
+    todayDate, letters, selected, chooseCell, wordWave, swapFlash,
     returnToday, movesLeft, notice, syncError, syncing,
-    syncResult, openStats, resetDemo,
+    syncResult, openStats,
   } = game;
   return (
         <main className="game-layout">
@@ -66,6 +66,7 @@ export default function GameScreen({ game }: {
                         }
                         reveal={!!progress.outcome}
                         wave={wordWave}
+                        swapped={swapFlash}
                     />
                   </div>
 
@@ -136,7 +137,11 @@ export default function GameScreen({ game }: {
                   </div>
 
                   <p className="print-instruction">
-                    İki harfe dokun, yerlerini değiştir.
+                    {progress.outcome
+                        ? isDemo || (todayDate && level.date !== todayDate)
+                            ? 'Bu bölüm bitti.'
+                            : 'Bu bölüm bitti. Yeni günlük bölüm yarın açılacak.'
+                        : 'İki harfe dokun, yerlerini değiştir.'}
                   </p>
 
                   <div
@@ -226,28 +231,16 @@ export default function GameScreen({ game }: {
                         )}
 
                         <div className="result-actions">
-                          {isDemo ? (
+                          {!isDemo && !progress.synced && (
                               <button
                                   className="primary-button"
-                                  onClick={resetDemo}
+                                  disabled={syncing}
+                                  onClick={() =>
+                                      void syncResult(level, progress)
+                                  }
                               >
-                                Yeniden oyna
+                                Sonucu tekrar gönder
                               </button>
-                          ) : (
-                              !progress.synced && (
-                                  <button
-                                      className="primary-button"
-                                      disabled={syncing}
-                                      onClick={() =>
-                                          void syncResult(
-                                              level,
-                                              progress
-                                          )
-                                      }
-                                  >
-                                    Tekrar gönder
-                                  </button>
-                              )
                           )}
 
                           <button

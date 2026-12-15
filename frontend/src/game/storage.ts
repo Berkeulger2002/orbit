@@ -61,12 +61,6 @@ export function claimExtraMoves(level: Level, userId: string): void {
 }
 
 export function saveProgress(level: Level, progress: Progress): void { write(dayKey(level), progress); }
-export function clearDemo(level: Level): void {
-  try {
-    localStorage.removeItem(dayKey(level));
-    localStorage.removeItem(rewardKey(level, 'demo'));
-  } catch { /* Ignore. */ }
-}
 export function loadSession(): Session | null {
   const session = read<Session>('orbit:v1:guest');
   return session?.token && session?.userId && Date.parse(session.expiresAt) > Date.now()

@@ -140,6 +140,36 @@
   animation-delay: var(--word-wave-delay, 0ms);
 }
 
+.print-game .cell--swapped::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  z-index: 2;
+  border: 3px solid #e3653e;
+  border-radius: 9px;
+  box-shadow: 0 0 0 4px #ffc66888;
+  pointer-events: none;
+  animation: orbit-swap-ring 900ms ease-out both;
+}
+
+.print-game .cell--swapped .cell-letter {
+  display: block;
+  animation: orbit-swap-letter 900ms ease-out both;
+}
+
+@keyframes orbit-swap-ring {
+  0% { opacity: 0; transform: scale(.75); }
+  20%, 65% { opacity: 1; transform: scale(1.06); }
+  100% { opacity: 0; transform: scale(1.16); }
+}
+
+@keyframes orbit-swap-letter {
+  0% { transform: scale(.65); }
+  35% { transform: scale(1.28); }
+  65% { transform: scale(.96); }
+  100% { transform: scale(1); }
+}
+
 @keyframes orbit-word-wave {
   0%, 100% {
     transform: translateY(0) scale(1);
@@ -162,6 +192,13 @@
 
 @media (prefers-reduced-motion: reduce) {
   .print-game .cell--word-wave {
+    animation: none;
+  }
+  .print-game .cell--swapped::after {
+    animation: none;
+    opacity: 1;
+  }
+  .print-game .cell--swapped .cell-letter {
     animation: none;
   }
 }
@@ -207,9 +244,20 @@
 }
 
 .print-game .top-actions .top-action-help {
-  width: 42px;
-  padding: 0;
+  width: auto;
+  padding: 0 12px;
+}
+
+.print-game .top-actions .top-action-help > span:first-child {
   font-size: 30px;
+  line-height: 1;
+}
+
+.print-game .print-title {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  text-wrap: balance;
 }
 
 @media (max-width: 760px) {
@@ -231,5 +279,17 @@
   .print-game .top-action-svg {
     width: 24px;
     height: 24px;
+  }
+
+  .print-game .print-title::before,
+  .print-game .print-title::after {
+    margin: 0 .15em;
+  }
+}
+
+@media (max-width: 420px) {
+  .print-game .print-title::before,
+  .print-game .print-title::after {
+    display: none;
   }
 }

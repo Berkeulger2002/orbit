@@ -34,6 +34,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class BattleService {
     private static final Duration WAIT_LIMIT = Duration.ofMinutes(2);
     private static final int MAX_EXPIRED_TURNS_PER_READ = 100;
+    private static final int MAX_CONSECUTIVE_TIMEOUTS = 3;
     private final MongoTemplate mongo;
     private final BattleLevel pool;
     private final BattleEvents events;
@@ -185,7 +186,7 @@ public class BattleService {
                     null, null, null, List.of(), List.of(0, 0), 0, 0, 0,
                     now, null, null, List.of(), null, null,
                     List.of(-1, -1), List.of(false, false), null,
-                    null, null, null));
+                    null, null, null, List.of(0, 0), null, false));
             events.changed(created.players());
             return view(created, userId);
         } catch (org.springframework.dao.DuplicateKeyException | com.mongodb.DuplicateKeyException exception) {
@@ -231,7 +232,7 @@ public class BattleService {
                 ThreadLocalRandom.current().nextInt(2), 0, 0, now,
                 now.plusSeconds(settings.turnSeconds()), null, List.of(), null, null,
                 List.of(-1, -1), List.of(false, false), chosen.clues(),
-                null, null, null));
+                null, null, null, List.of(0, 0), null, false));
         for (String player : players) {
             mongo.insert(new BattlePlayerHistory(UUID.randomUUID().toString(),
                     player, chosen.puzzleHash(), chosen.shapeHash(), match.id(), now));
@@ -310,6 +311,7 @@ public class BattleService {
                         .set("open", !finished)
                         .set("deadlineAt", finished ? null : match.deadlineAt())
                         .set("winnerSeat", finished ? BattleRules.winner(scores) : null)
+                        .set("finishReason", finished ? "SOLVED" : null)
                         .inc("version", 1),
                 FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
         if (saved == null) throw conflict("Oyun durumu değişti veya süre doldu. Yenile.");
@@ -353,19 +355,26 @@ public class BattleService {
         scores.set(seat, scores.get(seat) + award.points());
         int turnsPlayed = match.turnsPlayed() + 1;
         boolean finished = BattleRules.solved(match.level(), letters);
+        boolean bonusTurn = !finished && award.letters() > 0
+                && !Boolean.TRUE.equals(match.bonusTurn());
+        List<Integer> timeoutStreaks = new ArrayList<>(timeoutStreaks(match));
+        timeoutStreaks.set(seat, 0);
         Query guard = Query.query(Criteria.where("_id").is(matchId)
                 .and("version").is(match.version())
                 .and("status").is("ACTIVE")
                 .and("deadlineAt").gt(now));
         Update update = new Update().set("letters", letters).set("scores", scores)
                 .set("lastAward", award).set("lastMoveId", moveId)
-                .addToSet("usedMoveIds", moveId)
+                .push("usedMoveIds").slice(-100).each(moveId)
+                .set("timeoutStreaks", timeoutStreaks)
                 .set("turnsPlayed", turnsPlayed)
-                .set("turnSeat", 1 - seat)
+                .set("turnSeat", bonusTurn ? seat : 1 - seat)
+                .set("bonusTurn", bonusTurn)
                 .set("deadlineAt", finished ? null : now.plusSeconds(settings.turnSeconds()))
                 .set("status", finished ? "FINISHED" : "ACTIVE")
                 .set("open", !finished)
                 .set("winnerSeat", finished ? BattleRules.winner(scores) : null)
+                .set("finishReason", finished ? "SOLVED" : null)
                 .inc("version", 1);
         BattleMatch saved = mongo.findAndModify(guard, update,
                 FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
@@ -381,6 +390,32 @@ public class BattleService {
     private boolean alreadyUsed(BattleMatch match, String moveId) {
         return moveId.equals(match.lastMoveId())
                 || match.usedMoveIds() != null && match.usedMoveIds().contains(moveId);
+    }
+
+    private List<Integer> timeoutStreaks(BattleMatch match) {
+        return match.timeoutStreaks() == null || match.timeoutStreaks().size() != 2
+                ? List.of(0, 0) : match.timeoutStreaks();
+    }
+
+    public BattleView resign(String userId, String matchId) {
+        BattleMatch match = advanceExpired(requirePlayer(matchId, userId));
+        int seat = match.players().indexOf(userId);
+        if ("FINISHED".equals(match.status()) && "RESIGNED".equals(match.finishReason())
+                && Integer.valueOf(seat).equals(match.forfeitedSeat())) {
+            return view(match, userId);
+        }
+        if (!"ACTIVE".equals(match.status())) throw conflict("Maç aktif değil.");
+        BattleMatch saved = mongo.findAndModify(Query.query(Criteria.where("_id").is(matchId)
+                        .and("status").is("ACTIVE").and("version").is(match.version())),
+                new Update().set("status", "FINISHED").set("open", false)
+                        .set("deadlineAt", null).set("winnerSeat", 1 - seat)
+                        .set("forfeitedSeat", seat).set("finishReason", "RESIGNED")
+                        .unset("lastAward")
+                        .inc("version", 1),
+                FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
+        if (saved == null) throw conflict("Oyun durumu değişti. Yenile.");
+        events.changed(saved.players());
+        return view(saved, userId);
     }
 
     public void cancelWaiting(String userId) {
@@ -422,7 +457,11 @@ public class BattleService {
             if (!"ACTIVE".equals(match.status()) || match.deadlineAt() == null
                     || Instant.now().isBefore(match.deadlineAt())) return match;
             int turnsPlayed = match.turnsPlayed() + 1;
-            BattleRules.Award award = new BattleRules.Award(match.turnSeat(), 0, 0, 0, true);
+            int timedOutSeat = match.turnSeat();
+            List<Integer> timeoutStreaks = new ArrayList<>(timeoutStreaks(match));
+            timeoutStreaks.set(timedOutSeat, timeoutStreaks.get(timedOutSeat) + 1);
+            boolean finished = timeoutStreaks.get(timedOutSeat) >= MAX_CONSECUTIVE_TIMEOUTS;
+            BattleRules.Award award = new BattleRules.Award(timedOutSeat, 0, 0, 0, true);
             BattleMatch saved = mongo.findAndModify(
                     Query.query(Criteria.where("_id").is(match.id())
                             .and("version").is(match.version())
@@ -430,9 +469,16 @@ public class BattleService {
                             .and("deadlineAt").lte(Instant.now())),
                     new Update().set("lastAward", award)
                             .set("turnSeat", 1 - match.turnSeat())
+                            .set("bonusTurn", false)
                             .set("turnsPlayed", turnsPlayed)
-                            .set("deadlineAt", match.deadlineAt()
+                            .set("timeoutStreaks", timeoutStreaks)
+                            .set("status", finished ? "FINISHED" : "ACTIVE")
+                            .set("open", !finished)
+                            .set("deadlineAt", finished ? null : match.deadlineAt()
                                     .plusSeconds(settings.turnSeconds()))
+                            .set("winnerSeat", finished ? 1 - timedOutSeat : null)
+                            .set("forfeitedSeat", finished ? timedOutSeat : null)
+                            .set("finishReason", finished ? "TIMEOUT_STREAK" : null)
                             .inc("version", 1),
                     FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
             if (saved == null) {
@@ -493,7 +539,8 @@ public class BattleService {
                         .and(disconnectField(seat)).lte(now)),
                 new Update().set("status", "FINISHED").set("open", false)
                         .set("deadlineAt", null).set("winnerSeat", 1 - seat)
-                        .set("forfeitedSeat", seat).inc("version", 1),
+                        .set("forfeitedSeat", seat).set("finishReason", "DISCONNECTED")
+                        .inc("version", 1),
                 FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
         if (saved != null) {
             events.changed(saved.players());
@@ -551,7 +598,8 @@ public class BattleService {
                 match.lastAward(), match.winnerSeat(), active && hintedWord < 0,
                 active && !letterUsed(match, seat), hint,
                 disconnectUntil(match, seat), disconnectUntil(match, 1 - seat),
-                match.forfeitedSeat());
+                match.forfeitedSeat(), match.finishReason(),
+                Boolean.TRUE.equals(match.bonusTurn()));
     }
 
     private ResponseStatusException conflict(String message) {
