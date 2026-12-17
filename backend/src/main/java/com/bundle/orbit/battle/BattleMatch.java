@@ -31,6 +31,9 @@ public record BattleMatch(
         List<String> clues,
         Instant disconnect0Until,
         Instant disconnect1Until,
-        Integer forfeitedSeat
+        Integer forfeitedSeat,
+        List<Integer> timeoutStreaks,
+        String finishReason,
+        Boolean bonusTurn
 ) {
 }

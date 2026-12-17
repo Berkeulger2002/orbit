@@ -8,6 +8,7 @@ export type BattleView = {
   yourSeat: number;
   opponentUsername: string | null;
   turnSeat: number;
+  bonusTurn: boolean;
   version: number;
   turnsPlayed: number;
   deadlineAt: string | null;
@@ -22,6 +23,7 @@ export type BattleView = {
   yourReconnectDeadline: string | null;
   opponentReconnectDeadline: string | null;
   forfeitedSeat: number | null;
+  finishReason: 'SOLVED' | 'TIMEOUT_STREAK' | 'RESIGNED' | 'DISCONNECTED' | null;
   owlAvailable: boolean;
   letterJokerAvailable: boolean;
   owlHint: { wordId: number; clue: string } | null;
@@ -72,6 +74,8 @@ export const currentBattle = (session: Session) => battleRequest('/current', ses
 export const searchBattle = (session: Session) => battleRequest('/search', session, 'POST');
 export const cancelBattleSearch = (session: Session) =>
   battleRequest('/cancel', session, 'POST');
+export const resignBattle = (session: Session, matchId: string) =>
+  battleRequest(`/${encodeURIComponent(matchId)}/resign`, session, 'POST');
 export const battleMove = (session: Session, match: BattleView, from: number, to: number,
                            moveId: string) =>
   battleRequest(`/${encodeURIComponent(match.matchId)}/move`, session, 'POST', {

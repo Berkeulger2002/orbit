@@ -1,6 +1,7 @@
 import { useReducer } from 'react';
 import Board from '../game/components/Board.tsx';
 import { parseLevel } from '../game/game.ts';
+import { completedWordWave, type WordWave } from '../game/gameFlow.ts';
 import candidate from './local-level.json';
 import './battle.css';
 import {
@@ -20,6 +21,8 @@ type ViewState = {
   battle: LocalBattleState;
   selected: number | null;
   notice: string;
+  wordWave: WordWave | null;
+  swapFlash: { sequence: number; cells: [number, number] } | null;
 };
 type Action = { type: 'CELL'; id: number } | { type: 'RESET' };
 
@@ -27,6 +30,7 @@ function reducer(view: ViewState, action: Action): ViewState {
   if (action.type === 'RESET') {
     const first = view.battle.firstPlayer === 0 ? 1 : 0;
     return { battle: startLocalBattle(level, first), selected: null,
+      wordWave: null, swapFlash: null,
       notice: `Oyuncu ${first + 1} başlıyor. İki harfe dokun.` };
   }
   if (view.battle.finished) return view;
@@ -50,7 +54,11 @@ function reducer(view: ViewState, action: Action): ViewState {
     : award.points === 0
       ? `Harfler yer değiştirdi. Puan yok; sıra Oyuncu ${result.state.turn + 1}’de.`
       : `Oyuncu ${award.player + 1}: +${award.points} puan. Sıra Oyuncu ${result.state.turn + 1}’de.`;
-  return { battle: result.state, selected: null, notice };
+  const delays = completedWordWave(level, view.battle.letters, result.state.letters);
+  return { battle: result.state, selected: null, notice,
+    wordWave: delays ? { sequence: result.state.turnsPlayed, delays } : null,
+    swapFlash: { sequence: result.state.turnsPlayed,
+      cells: [view.selected, action.id] } };
 }
 
 export default function BattleLocalApp() {
@@ -58,6 +66,8 @@ export default function BattleLocalApp() {
     battle: startLocalBattle(level),
     selected: null,
     notice: 'Oyuncu 1 başlıyor. İki harfe dokun.',
+    wordWave: null,
+    swapFlash: null,
   });
   const { battle, selected, notice } = view;
   const winner = localWinner(battle);
@@ -85,6 +95,7 @@ export default function BattleLocalApp() {
 
         <section className="battle-board-panel" aria-label="Ortak oyun tahtası">
           <Board level={level} letters={battle.letters} selected={selected}
+            wave={view.wordWave} swapped={view.swapFlash}
             onCell={battle.finished ? undefined : id => dispatch({ type: 'CELL', id })}
             reveal={!!battle.finished} />
         </section>

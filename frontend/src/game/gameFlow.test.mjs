@@ -13,6 +13,7 @@ let withSession;
 let ApiError;
 let saveSession;
 let loadSession;
+let completedWordWaveFromStates;
 
 before(async () => {
   const bundle = await build({
@@ -21,6 +22,7 @@ before(async () => {
         "export { withSession } from './src/game/gameFlow.ts';",
         "export { ApiError } from './src/api.ts';",
         "export { saveSession, loadSession } from './src/game/storage.ts';",
+        "export { completedWordWaveFromStates } from './src/game/gameFlow.ts';",
       ].join('\n'),
       resolveDir: process.cwd(),
       sourcefile: 'session-recovery-test-entry.ts',
@@ -40,7 +42,20 @@ before(async () => {
     },
   });
   const url = `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`;
-  ({ withSession, ApiError, saveSession, loadSession } = await import(url));
+  ({ withSession, ApiError, saveSession, loadSession,
+    completedWordWaveFromStates } = await import(url));
+});
+
+test('Battle waves only across words newly completed by a board update', () => {
+  const words = [
+    { id: 0, dir: 'H', cells: [0, 1, 2] },
+    { id: 1, dir: 'V', cells: [2, 3] },
+  ];
+  const before = ['IN_PLACE', 'IN_WORD', 'IN_PLACE', 'ELSEWHERE'];
+  const after = ['IN_PLACE', 'IN_PLACE', 'IN_PLACE', 'ELSEWHERE'];
+  assert.deepEqual(completedWordWaveFromStates(words, before, after),
+    { 0: 0, 1: 85, 2: 170 });
+  assert.equal(completedWordWaveFromStates(words, after, after), null);
 });
 
 test('a rejected guest token is replaced and the operation runs once more', async () => {

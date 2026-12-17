@@ -17,7 +17,6 @@ export default defineConfig(({ command, mode }) => {
     process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python3');
   const localAdminProxy = command === 'serve'
     && env.VITE_ORBIT_ADMIN_PROXY === 'true';
-
   if (localAdminProxy) {
     const backend = new URL(env.VITE_ORBIT_API_BASE_URL || '');
     if (!['localhost', '127.0.0.1', '[::1]'].includes(backend.hostname)) {

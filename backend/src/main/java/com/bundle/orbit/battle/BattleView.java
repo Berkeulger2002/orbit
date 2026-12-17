@@ -27,7 +27,9 @@ public record BattleView(
         OwlHint owlHint,
         Instant yourReconnectDeadline,
         Instant opponentReconnectDeadline,
-        Integer forfeitedSeat
+        Integer forfeitedSeat,
+        String finishReason,
+        boolean bonusTurn
 ) {
     public record OwlHint(int wordId, String clue) { }
     public record Board(int cols, int rows, List<LevelPayload.Cell> cells,

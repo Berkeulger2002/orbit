@@ -9,7 +9,7 @@ import {
 import { demoLevel } from '../../demo/demoLevel.ts';
 import { turnOutcome } from '../turnOutcome.ts';
 import {
-  claimExtraMoves, clearDemo, extraMovesClaimed, loadProgress,
+  claimExtraMoves, extraMovesClaimed, loadProgress,
   loadSession, markTutorialSeen, saveProgress, tutorialSeen, type Progress,
 } from '../storage.ts';
 import {
@@ -52,6 +52,8 @@ export function useGameController() {
       useResultSync(setProgress, setSummary);
   const [wordWave, setWordWave] =
       useState<WordWave | null>(null);
+  const [swapFlash, setSwapFlash] =
+      useState<{ sequence: number; cells: [number, number] } | null>(null);
 
   async function boot(date?: string) {
     setLoading(true);
@@ -59,6 +61,7 @@ export function useGameController() {
     setRequestedDate(date);
     setSelected(null);
     setWordWave(null);
+    setSwapFlash(null);
 
     try {
       let day: Level;
@@ -235,6 +238,7 @@ export function useGameController() {
             }
             : null
     );
+    setSwapFlash({ sequence: swaps.length, cells: [selected, id] });
 
     if (waveDelays) playCompletedWordSound();
 
@@ -344,18 +348,6 @@ export function useGameController() {
     }
   }
 
-  function resetDemo() {
-    if (!level || !isDemo) return;
-
-    clearDemo(level);
-    setProgress(freshProgress(level));
-    setSelected(null);
-    setWordWave(null);
-    setNotice(
-        'İki harfe dokun, yerlerini değiştir.'
-    );
-  }
-
   function closeHelp() {
     setShowHelp(false);
     if (!tutorialSeen()) {
@@ -368,10 +360,10 @@ export function useGameController() {
     level, progress, selected, notice, error, loading, adBusy,
     showHelp, setShowHelp, showStats, setShowStats, showArchive,
     archiveSession, archiveError, requestedDate, todayDate,
-    closeArchive, summary, syncing, syncError, wordWave,
+    closeArchive, summary, syncing, syncError, wordWave, swapFlash,
     letters, movesLeft, syncResult, boot, chooseCell,
     acceptExtraMoves, declineExtraMoves, openStats,
-    openArchive, chooseArchive, returnToday, resetDemo, closeHelp,
+    openArchive, chooseArchive, returnToday, closeHelp,
     setSelected,
   };
 }
