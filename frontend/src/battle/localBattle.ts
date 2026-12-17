@@ -3,7 +3,6 @@ import { applySwap, canSwap, isSolved, type Level } from '../game/game.ts';
 export const LOCAL_BATTLE_RULES = {
   letterPoints: 2,
   wordBonus: 10,
-  maxTurns: 18,
 } as const;
 
 export type Player = 0 | 1;
@@ -13,7 +12,7 @@ export type LocalBattleState = {
   turn: Player;
   firstPlayer: Player;
   turnsPlayed: number;
-  finished: 'SOLVED' | 'TURN_LIMIT' | null;
+  finished: 'SOLVED' | null;
   lastAward: { player: Player; points: number; letters: number; words: number } | null;
 };
 
@@ -61,9 +60,7 @@ export function playLocalMove(
   const scores: [number, number] = [...state.scores];
   scores[player] += points;
   const turnsPlayed = state.turnsPlayed + 1;
-  const finished = isSolved(level, letters)
-    ? 'SOLVED' : turnsPlayed >= LOCAL_BATTLE_RULES.maxTurns
-      ? 'TURN_LIMIT' : null;
+  const finished = isSolved(level, letters) ? 'SOLVED' : null;
 
   return {
     accepted: true,

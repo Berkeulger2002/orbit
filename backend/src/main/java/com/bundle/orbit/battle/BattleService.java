@@ -33,8 +33,8 @@ import org.springframework.web.server.ResponseStatusException;
 @ConditionalOnProperty(name = "orbit.battle.enabled", havingValue = "true")
 public class BattleService {
     private static final Duration WAIT_LIMIT = Duration.ofMinutes(2);
+    private static final Duration BOT_WAIT = Duration.ofSeconds(10);
     private static final int MAX_EXPIRED_TURNS_PER_READ = 100;
-    private static final int MAX_CONSECUTIVE_TIMEOUTS = 3;
     private final MongoTemplate mongo;
     private final BattleLevel pool;
     private final BattleEvents events;
@@ -437,6 +437,16 @@ public class BattleService {
     @Scheduled(fixedDelay = 1000)
     public void expireTurns() {
         Instant now = Instant.now();
+        List<BattleMatch> botTurns = mongo.find(Query.query(Criteria.where("status").is("ACTIVE")
+                .and("players.1").regex("^bot:").and("turnSeat").is(1)
+                .and("deadlineAt").gt(now.plusSeconds(1))
+                .lte(now.plusSeconds(settings.turnSeconds() - 2))).limit(100),
+                BattleMatch.class);
+        for (BattleMatch match : botTurns) playBotTurn(match);
+        List<BattleMatch> botCandidates = mongo.find(Query.query(Criteria.where("status").is("WAITING")
+                .and("open").is(true).and("createdAt").lte(now.minus(BOT_WAIT)))
+                .with(Sort.by(Sort.Direction.ASC, "createdAt")).limit(100), BattleMatch.class);
+        for (BattleMatch match : botCandidates) startBotMatch(match);
         List<BattleMatch> disconnected = mongo.find(Query.query(Criteria.where("status")
                 .is("ACTIVE")).addCriteria(new Criteria().orOperator(
                         Criteria.where("disconnect0Until").lte(now),
@@ -451,6 +461,73 @@ public class BattleService {
         for (BattleMatch match : waiting) cancelWaiting(match);
     }
 
+    private String botId(String matchId) {
+        return "bot:" + matchId;
+    }
+
+    private void startBotMatch(BattleMatch waiting) {
+        if (waiting.players().size() != 1) return;
+        Instant now = Instant.now();
+        try {
+            BattleMatch started = transaction.execute(ignored -> {
+                BattleLevel.PoolEntry chosen = chooseLevel(waiting.players());
+                BattleMatch claimed = mongo.findAndModify(Query.query(Criteria.where("_id")
+                                .is(waiting.id()).and("status").is("WAITING")
+                                .and("open").is(true).and("version").is(waiting.version())
+                                .and("createdAt").lte(now.minus(BOT_WAIT))),
+                        new Update().set("players", List.of(waiting.players().get(0), botId(waiting.id())))
+                                .set("status", "ACTIVE")
+                                .set("turnSeat", ThreadLocalRandom.current().nextInt(2))
+                                .set("deadlineAt", now.plusSeconds(settings.turnSeconds()))
+                                .set("puzzleHash", chosen.puzzleHash())
+                                .set("shapeHash", chosen.shapeHash())
+                                .set("level", chosen.level())
+                                .set("letters", chosen.level().start())
+                                .set("clues", chosen.clues())
+                                .inc("version", 1),
+                        FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
+                if (claimed != null) {
+                    mongo.insert(new BattlePlayerHistory(UUID.randomUUID().toString(),
+                            waiting.players().get(0), chosen.puzzleHash(), chosen.shapeHash(),
+                            claimed.id(), now));
+                }
+                return claimed;
+            });
+            if (started != null) events.changed(started.players());
+        } catch (NoFreshLevelException ignored) {
+            // The waiting player's pool has no available puzzle.
+        } catch (RuntimeException exception) {
+            if (!transientTransactionError(exception)) throw exception;
+        }
+    }
+
+    private void playBotTurn(BattleMatch match) {
+        if (match.players().size() != 2 || !botId(match.id()).equals(match.players().get(1))) return;
+        List<int[]> moves = new ArrayList<>();
+        List<int[]> scoring = new ArrayList<>();
+        for (int from = 0; from < match.letters().size(); from++) {
+            for (int to = from + 1; to < match.letters().size(); to++) {
+                if (!GameRules.canSwap(match.level(), match.letters(), from, to)) continue;
+                int[] pair = {from, to};
+                moves.add(pair);
+                if (BattleRules.score(match.level(), match.letters(),
+                        GameRules.applySwap(match.letters(), from, to), 1, settings).points() > 0) {
+                    scoring.add(pair);
+                }
+            }
+        }
+        if (moves.isEmpty()) return;
+        List<int[]> choices = !scoring.isEmpty() && ThreadLocalRandom.current().nextInt(3) != 0
+                ? scoring : moves;
+        int[] chosen = choices.get(ThreadLocalRandom.current().nextInt(choices.size()));
+        try {
+            move(botId(match.id()), match.id(), UUID.randomUUID().toString(),
+                    match.version(), chosen[0], chosen[1]);
+        } catch (ResponseStatusException ignored) {
+            // A human move or deadline may have changed the match during selection.
+        }
+    }
+
     private BattleMatch advanceExpired(BattleMatch match) {
         for (int attempts = 0; attempts < MAX_EXPIRED_TURNS_PER_READ; attempts++) {
             match = forfeitExpired(match);
@@ -460,7 +537,6 @@ public class BattleService {
             int timedOutSeat = match.turnSeat();
             List<Integer> timeoutStreaks = new ArrayList<>(timeoutStreaks(match));
             timeoutStreaks.set(timedOutSeat, timeoutStreaks.get(timedOutSeat) + 1);
-            boolean finished = timeoutStreaks.get(timedOutSeat) >= MAX_CONSECUTIVE_TIMEOUTS;
             BattleRules.Award award = new BattleRules.Award(timedOutSeat, 0, 0, 0, true);
             BattleMatch saved = mongo.findAndModify(
                     Query.query(Criteria.where("_id").is(match.id())
@@ -472,13 +548,8 @@ public class BattleService {
                             .set("bonusTurn", false)
                             .set("turnsPlayed", turnsPlayed)
                             .set("timeoutStreaks", timeoutStreaks)
-                            .set("status", finished ? "FINISHED" : "ACTIVE")
-                            .set("open", !finished)
-                            .set("deadlineAt", finished ? null : match.deadlineAt()
+                            .set("deadlineAt", match.deadlineAt()
                                     .plusSeconds(settings.turnSeconds()))
-                            .set("winnerSeat", finished ? 1 - timedOutSeat : null)
-                            .set("forfeitedSeat", finished ? timedOutSeat : null)
-                            .set("finishReason", finished ? "TIMEOUT_STREAK" : null)
                             .inc("version", 1),
                     FindAndModifyOptions.options().returnNew(true), BattleMatch.class);
             if (saved == null) {
@@ -577,8 +648,12 @@ public class BattleService {
         String opponentUsername = null;
         if (match.players().size() == 2) {
             String opponent = match.players().get(1 - match.players().indexOf(userId));
-            BattleProfile profile = mongo.findById(opponent, BattleProfile.class);
-            if (profile != null) opponentUsername = profile.username();
+            if (opponent.equals(botId(match.id()))) {
+                opponentUsername = "Orbit Bot";
+            } else {
+                BattleProfile profile = mongo.findById(opponent, BattleProfile.class);
+                if (profile != null) opponentUsername = profile.username();
+            }
         }
         int seat = match.players().indexOf(userId);
         int hintedWord = active ? owlWordId(match, seat) : -1;

@@ -14,11 +14,11 @@
 .print-game .print-board-area{grid-column:1;grid-row:2;min-width:0;display:flex;flex-direction:column;justify-content:center;position:relative;padding:12px 10px 55px;border-top:2px solid #d4d4cf}
 .print-game .print-board-frame{padding:12px;background:linear-gradient(140deg,#efeee8,#e8e9e5);border:1px solid #dddcd4;border-radius:8px;box-shadow:inset 0 2px 5px #25374722}
 .print-game .board-wrap{width:100%;container-type:inline-size;overflow:visible}
-.print-game .board{--tile:min(100px,calc((100cqw - 20px)/var(--cols) - 9px));width:100%;grid-template-columns:repeat(var(--cols),minmax(0,var(--tile)));grid-template-rows:repeat(var(--rows),var(--tile));gap:clamp(4px,.65vw,9px)}
+.print-game .board{--cols:1;--rows:1;--tile:min(100px,calc((100cqw - 20px)/var(--cols) - 9px));width:100%;grid-template-columns:repeat(var(--cols),minmax(0,var(--tile)));grid-template-rows:repeat(var(--rows),var(--tile));gap:clamp(4px,.65vw,9px)}
 .print-game .print-empty-slot{min-width:0;min-height:0;border:1px solid #d7d7d1;border-radius:6px;background:linear-gradient(135deg,#e8e8e3,#f4f2ec);box-shadow:inset 1px 2px 5px #59697126}
 .print-game .cell{min-width:0;min-height:0;width:100%;height:100%;border-radius:5px;font-family:Georgia,'Times New Roman',serif;font-size:clamp(1.5rem,3vw,3.25rem);font-weight:700;line-height:1;border:1px solid #c7c9c5;background:linear-gradient(145deg,#fffefa,#eeeae4);color:var(--ink);box-shadow:inset 0 1px 0 #fff,0 3px 0 #b7b8b4,0 5px 7px #26394445;transition:transform .18s ease,box-shadow .18s ease,background-color .18s ease}
 .print-game .cell--in_place{border-color:#136778;background:linear-gradient(145deg,#287f8c,#055265);color:#fff;box-shadow:inset 0 1px 0 #ffffff55,0 3px 0 #064656,0 6px 10px #16445955}
-.print-game .cell--in_word{border-color:#ddb275;background:linear-gradient(145deg,#fff3d5,#f7d69a);color:var(--ink);box-shadow:inset 0 1px 0 #fff,0 3px 0 #c59d6b,0 6px 10px #57473635}
+.print-game .cell--in_word{border-color:#ddb275;background:linear-gradient(145deg,#fff3d5,#f7d69a);color:var(--ink);box-shadow:inset 1px 1px 0 #fff,0 3px 0 #c59d6b,0 6px 10px #57473635}
 .print-game .cell:not(:disabled):hover{transform:translateY(-4px)}
 .print-game .cell--selected{transform:translateY(-5px)!important;box-shadow:0 0 0 3px var(--coral),0 7px 0 #b89984!important}
 .print-game .cell-marker{font-family:Georgia,serif;top:auto;bottom:4px;right:5px;font-size:.8rem}
@@ -133,41 +133,12 @@
 @media(max-width:760px){.print-game .top-actions{gap:4px}.print-game .top-actions .icon-button+.icon-button{width:43px;padding-left:5px}.print-game .archive-icon{font-size:24px}.archive-days{grid-template-columns:repeat(2,minmax(0,1fr))}.archive-day{min-height:130px}.archive-week{gap:4px}.archive-week strong{min-width:0;flex:1;font-size:1rem}.archive-toolbar button{padding:8px 10px;font-size:.88rem}}
 @media(max-width:370px){.archive-days{gap:7px}.archive-day{padding:10px 4px}.archive-day strong{font-size:1.25rem}.archive-day em{font-size:.78rem}}
 .print-game .cell--word-wave {
+  --word-wave-delay: 0ms;
   position: relative;
   z-index: 1;
   animation: orbit-word-wave 680ms
   cubic-bezier(.2, .8, .25, 1) both;
   animation-delay: var(--word-wave-delay, 0ms);
-}
-
-.print-game .cell--swapped::after {
-  content: '';
-  position: absolute;
-  inset: -4px;
-  z-index: 2;
-  border: 3px solid #e3653e;
-  border-radius: 9px;
-  box-shadow: 0 0 0 4px #ffc66888;
-  pointer-events: none;
-  animation: orbit-swap-ring 900ms ease-out both;
-}
-
-.print-game .cell--swapped .cell-letter {
-  display: block;
-  animation: orbit-swap-letter 900ms ease-out both;
-}
-
-@keyframes orbit-swap-ring {
-  0% { opacity: 0; transform: scale(.75); }
-  20%, 65% { opacity: 1; transform: scale(1.06); }
-  100% { opacity: 0; transform: scale(1.16); }
-}
-
-@keyframes orbit-swap-letter {
-  0% { transform: scale(.65); }
-  35% { transform: scale(1.28); }
-  65% { transform: scale(.96); }
-  100% { transform: scale(1); }
 }
 
 @keyframes orbit-word-wave {
@@ -192,13 +163,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .print-game .cell--word-wave {
-    animation: none;
-  }
-  .print-game .cell--swapped::after {
-    animation: none;
-    opacity: 1;
-  }
-  .print-game .cell--swapped .cell-letter {
     animation: none;
   }
 }

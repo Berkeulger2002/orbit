@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Board from '../game/components/Board.tsx';
 import { completedWordWaveFromStates, withSession,
   type WordWave } from '../game/gameFlow.ts';
@@ -66,7 +66,7 @@ export default function BattleOnlineApp() {
         refreshQueued.current = false;
         lastRefreshAt.current = Date.now();
         try {
-          const result = await withSession(async ready => {
+          const result  = await withSession(async ready => {
             const current = await currentBattle(ready);
             return { current, lobby: current?.status === 'ACTIVE'
               ? null : await battleLobby(ready) };
@@ -89,7 +89,7 @@ export default function BattleOnlineApp() {
   useEffect(() => { matchStatus.current = match?.status ?? null; }, [match?.status]);
   useEffect(() => { setSelected(null); }, [match?.matchId, match?.version]);
   useEffect(() => { setJokerMode(null); setHintOpen(true); }, [match?.matchId]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = previousBoard.current;
     previousBoard.current = match;
     if (!match || !previous || previous.matchId !== match.matchId) {
@@ -352,7 +352,8 @@ export default function BattleOnlineApp() {
     || match.status === 'FINISHED';
 
   return <div className={`app-shell print-game battle-local battle-online ${playing
-    ? 'battle-online--active' : match?.status === 'FINISHED' ? 'battle-online--finished' : ''} ${wordWave?.sequence === match?.version ? 'battle-online--word-wave' : ''}`}>
+    ? `battle-online--active ${yourTurn ? 'battle-online--your-turn' : 'battle-online--opponent-turn'}`
+    : match?.status === 'FINISHED' ? 'battle-online--finished' : ''} ${wordWave?.sequence === match?.version ? 'battle-online--word-wave' : ''}`}>
     <div className="paper-texture" aria-hidden="true" />
     <header className="topbar battle-topbar">
       <a className="brand" href="/" aria-label="Tek oyunculu Orbit'e dön">
@@ -369,9 +370,12 @@ export default function BattleOnlineApp() {
       </div>
 
       {playing && <div className="battle-match-status" aria-label="Maç süresi ve skor">
-        <span className={yourTurn ? 'battle-turn-label battle-turn-label--yours' : 'battle-turn-label'}>
-          {match.bonusTurn ? (yourTurn ? 'Ek tur sende' : 'Rakip ek turda')
-            : (yourTurn ? 'Sıra sende' : 'Sıra rakipte')}
+        <span key={turnKey} className="battle-turn-flash" aria-hidden="true" />
+        <span className="battle-turn-label" role="status" aria-live="polite">
+          <strong>{match.bonusTurn ? (yourTurn ? 'EK TUR SENDE' : 'RAKİBİN EK TURU')
+            : (yourTurn ? 'SIRA SENDE' : 'SIRA RAKİPTE')}</strong>
+          <small>{yourTurn ? 'Hamleni yap' : match.opponentUsername
+            ? `@${match.opponentUsername} oynuyor` : 'Rakip oynuyor'}</small>
         </span>
         <strong className={remaining <= 3 ? 'battle-status-time battle-status-time--urgent' : 'battle-status-time'}
           aria-label={`${remaining} saniye kaldı`}>{remaining}<small> sn</small></strong>
@@ -385,6 +389,13 @@ export default function BattleOnlineApp() {
           {soundEnabled ? '🔊' : '🔇'}
         </button>
       </div>}
+      {playing && <div className="battle-award-slot" aria-live="polite">
+        {award && visibleAwardKey === awardKey && <div className="battle-award">
+          <strong>{award.timeout ? 'Süre doldu' : `+${award.points} puan`}</strong>
+          <span>{award.seat === match.yourSeat ? 'Sen' : 'Rakip'} · {award.letters} yeni doğru harf
+            {' · '}{award.words} tamamlanan kelime</span>
+        </div>}
+      </div>}
       {playing && match.opponentReconnectDeadline && <div className="battle-reconnect-notice" role="status">
         Rakibin bağlantısı koptu. {remainingBattleSeconds(match.opponentReconnectDeadline,
           match.serverNow, match.receivedAt, clock)} sn içinde dönmezse kazanırsın.
@@ -396,6 +407,7 @@ export default function BattleOnlineApp() {
           hintedWordId={match.owlHint?.wordId}
           showHint={hintOpen && !!match.owlHint}
           hintPicker={jokerMode === 'owl'}
+          reserveHintSpace
           onHintWord={jokerMode === 'owl' && !busy ? owl : undefined}
           onCell={yourTurn && !busy
             ? jokerMode === 'letter' ? letterJoker
@@ -488,7 +500,7 @@ export default function BattleOnlineApp() {
             onClick={() => void search()}>Rakip ara</button>
         </div> : match.status === 'WAITING' ? <div className="battle-lobby">
           <h2>Rakip aranıyor…</h2>
-          <p>İkinci oyuncu bağlanınca maç otomatik başlayacak.</p>
+          <p>10 saniye içinde oyuncu bulunmazsa Orbit Bot ile maç başlayacak.</p>
           <button type="button" disabled={busy} onClick={() => void cancel()}>Aramayı iptal et</button>
         </div> : <>
           <div className="battle-scores">
@@ -496,18 +508,14 @@ export default function BattleOnlineApp() {
               className={`battle-score ${playing && match.turnSeat === seat
                 ? 'battle-score--active' : ''}`}>
               <span>{seat === match.yourSeat ? 'Sen'
-                : match.opponentUsername ? `@${match.opponentUsername}` : 'Rakip'}</span>
+                : match.opponentUsername === 'Orbit Bot' ? 'Orbit Bot'
+                  : match.opponentUsername ? `@${match.opponentUsername}` : 'Rakip'}</span>
               <strong>{score}</strong>
               {playing && match.turnSeat === seat && <small>{match.bonusTurn
                 ? (seat === match.yourSeat ? 'Ek tur sende' : 'Rakip ek turda')
                 : (seat === match.yourSeat ? 'Sıra sende' : 'Sıra rakipte')}</small>}
             </div>)}
           </div>
-          {award && visibleAwardKey === awardKey && <div className="battle-award" aria-live="polite">
-            <strong>{award.timeout ? 'Süre doldu' : `+${award.points} puan`}</strong>
-            <span>{award.seat === match.yourSeat ? 'Sen' : 'Rakip'} · {award.letters} yeni doğru harf
-              {' · '}{award.words} tamamlanan kelime</span>
-          </div>}
           <div className="battle-turns"><span>Hamle</span>
             <strong>{match.turnsPlayed}</strong></div>
           {match.status === 'FINISHED' && <div className="battle-result" role="status">

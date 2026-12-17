@@ -5,6 +5,7 @@ import AdminCandidatePlay from './AdminCandidatePlay.tsx';
 
 const localAdminProxy = import.meta.env.DEV
   && import.meta.env.VITE_ORBIT_ADMIN_PROXY === 'true';
+const localGenerator = import.meta.env.DEV;
 const stagingGenerator = import.meta.env.VITE_ORBIT_STAGING_GENERATOR === 'true';
 
 type GeneratedBattle = Partial<Level> & {
@@ -123,11 +124,11 @@ export default function AdminBattleLevels({ token }: { token: string }) {
   async function generate() {
     setBusy(true); setError(''); setMessage('');
     try {
-      const response = await fetch(localAdminProxy
+      const response = await fetch(localGenerator
         ? '/__orbit-local/generate-battle'
         : `${apiBase}/api/admin/battle/levels/generate`, {
         method: 'POST',
-        headers: localAdminProxy ? {} : { 'X-Orbit-Admin-Token': token.trim() },
+        headers: localGenerator ? {} : { 'X-Orbit-Admin-Token': token.trim() },
       });
       const data = await response.json() as GeneratedBattle & { message?: string };
       if (!response.ok) throw new Error(data.message || `Aday üretilemedi (HTTP ${response.status}).`);
@@ -172,8 +173,8 @@ export default function AdminBattleLevels({ token }: { token: string }) {
   return <section className="admin-panel admin-battle-levels" aria-label="Battle bölümleri">
     <h2>Multiplayer · 6×6 bölüm oluşturucu</h2>
     <p className="admin-hint">Battle bölümleri günlük oyundan ayrıdır. Yayınlanan bölüm sonraki eşleşmelerin havuzuna hemen girer.</p>
-    {(localAdminProxy || stagingGenerator) && <button type="button" className="admin-action"
-      disabled={busy || (!localAdminProxy && !token.trim())} onClick={() => void generate()}>
+    {(localGenerator || stagingGenerator) && <button type="button" className="admin-action"
+      disabled={busy || (!localGenerator && !token.trim())} onClick={() => void generate()}>
       {busy ? 'Üretiliyor…' : 'Onaylı kelimelerden 6×6 aday üret'}
     </button>}
     <p className="admin-hint">Hazır aday yükle: <code>python3 generator/battle.py generate --seed 42 --count 1 --exact-6x6</code></p>

@@ -24,6 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -48,6 +49,30 @@ class BattleServiceIntegrationTest {
     void cleanIsolatedDatabase() {
         mongo.remove(new Query(), BattleMatch.class);
         mongo.remove(new Query(), BattlePlayerHistory.class);
+    }
+
+    @Test
+    void waitingPlayerGetsBotAfterTenSecondsAndBotTakesItsTurn() {
+        String player = UUID.randomUUID().toString();
+        BattleView waiting = battle.join(player);
+        assertEquals("WAITING", waiting.status());
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(waiting.matchId())),
+                new Update().set("createdAt", Instant.now().minusSeconds(11)),
+                BattleMatch.class);
+
+        battle.expireTurns();
+        BattleView started = battle.current(player);
+        assertEquals("ACTIVE", started.status());
+        assertEquals("Orbit Bot", started.opponentUsername());
+        assertNotNull(started.board());
+        assertEquals(2, mongo.findById(started.matchId(), BattleMatch.class).players().size());
+
+        mongo.updateFirst(Query.query(Criteria.where("_id").is(started.matchId())),
+                new Update().set("turnSeat", 1)
+                        .set("deadlineAt", Instant.now().plusSeconds(12)),
+                BattleMatch.class);
+        battle.expireTurns();
+        assertEquals(1, battle.current(player).turnsPlayed());
     }
 
     @Test
@@ -430,7 +455,7 @@ class BattleServiceIntegrationTest {
     }
 
     @Test
-    void threeMissedTurnsByOnePlayerFinishTheMatchEvenWhenTheOpponentMoves() {
+    void threeMissedTurnsByOnePlayerDoNotFinishTheMatchWhenTheOpponentMoves() {
         String alice = UUID.randomUUID().toString();
         String bob = UUID.randomUUID().toString();
         String matchId = battle.join(alice).matchId();
@@ -458,15 +483,15 @@ class BattleServiceIntegrationTest {
         }
         BattleView forAlice = battle.current(alice);
         BattleView forBob = battle.current(bob);
-        assertEquals("FINISHED", forAlice.status());
+        assertEquals("ACTIVE", forAlice.status());
         assertEquals(forAlice.matchId(), forBob.matchId());
         assertEquals(forAlice.letters(), forBob.letters());
         assertEquals(5, forAlice.turnsPlayed());
-        assertEquals("TIMEOUT_STREAK", forAlice.finishReason());
-        assertEquals(1 - idleSeat, forAlice.winnerSeat());
-        assertEquals(idleSeat, forAlice.forfeitedSeat());
-        assertFalse(mongo.findById(matchId, BattleMatch.class).open());
-        assertEquals("WAITING", battle.join(alice).status());
+        assertNull(forAlice.finishReason());
+        assertNull(forAlice.winnerSeat());
+        assertNull(forAlice.forfeitedSeat());
+        assertTrue(mongo.findById(matchId, BattleMatch.class).open());
+        assertEquals("ACTIVE", battle.join(alice).status());
     }
 
     @Test

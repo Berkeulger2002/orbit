@@ -5,6 +5,7 @@ import type { CalendarDay } from './AdminCalendar.tsx';
 
 const localAdminProxy =
     import.meta.env.DEV && import.meta.env.VITE_ORBIT_ADMIN_PROXY === 'true';
+const localGenerator = import.meta.env.DEV;
 const stagingGenerator = import.meta.env.VITE_ORBIT_STAGING_GENERATOR === 'true';
 const previousShapesKey = 'orbit:previous-candidate-shapes';
 
@@ -238,8 +239,8 @@ export default function AdminGeneratorImport({ token, selectedDay, onPublished }
                 excludeShapes: JSON.stringify(excludedShapes),
             });
             const response = await fetch(
-                `${localAdminProxy ? '' : apiBase}${localAdminProxy ? '/__orbit-local/generate' : '/api/admin/levels/generate'}?${params}`,
-                { method: 'POST', headers: adminHeaders() }
+                `${localGenerator ? '' : apiBase}${localGenerator ? '/__orbit-local/generate' : '/api/admin/levels/generate'}?${params}`,
+                { method: 'POST', headers: localGenerator ? {} : adminHeaders() }
             );
             const data = await response.json() as GeneratedLevel[] | { message?: string };
             if (!response.ok) {
@@ -389,7 +390,7 @@ export default function AdminGeneratorImport({ token, selectedDay, onPublished }
 
     return <section className="admin-panel" aria-label="Bölüm adayı">
         <h2>Yeni bölüm oluştur</h2>
-        {(localAdminProxy || stagingGenerator) && <div>
+        {(localGenerator || stagingGenerator) && <div>
             <label>Yayın tarihi
                 <input type="date" value={generationDate} disabled={busy}
                        onChange={event => setGenerationDate(event.target.value)} />
