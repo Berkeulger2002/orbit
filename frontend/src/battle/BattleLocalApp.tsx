@@ -5,7 +5,7 @@ import { completedWordWave, type WordWave } from '../game/gameFlow.ts';
 import candidate from './local-level.json';
 import './battle.css';
 import {
-  LOCAL_BATTLE_RULES, localWinner, playLocalMove, startLocalBattle,
+  localWinner, playLocalMove, startLocalBattle,
   type LocalBattleState,
 } from './localBattle.ts';
 
@@ -14,7 +14,7 @@ const level = parseLevel({
   puzzleId: 1,
   revision: 1,
   date: 'yerel-deneme',
-  budget: LOCAL_BATTLE_RULES.maxTurns,
+  budget: candidate.par + 5,
 });
 
 type ViewState = {
@@ -122,15 +122,14 @@ export default function BattleLocalApp() {
 
           <div className="battle-turns">
             <span>Hamle</span>
-            <strong>{battle.turnsPlayed} / {LOCAL_BATTLE_RULES.maxTurns}</strong>
+            <strong>{battle.turnsPlayed}</strong>
           </div>
           <p className="battle-notice" aria-live="polite">{notice}</p>
 
           {battle.finished && (
             <div className="battle-result" role="status">
               <h2>{winner === null ? 'Berabere!' : `Oyuncu ${winner + 1} kazandı!`}</h2>
-              <p>{battle.finished === 'SOLVED'
-                ? 'Bulmaca çözüldü.' : 'Hamle sınırına ulaşıldı.'}</p>
+              <p>Bulmaca çözüldü.</p>
               <button type="button" className="primary-button"
                 onClick={() => dispatch({ type: 'RESET' })}>Yeniden oyna</button>
             </div>

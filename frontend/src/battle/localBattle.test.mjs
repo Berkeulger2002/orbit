@@ -5,13 +5,13 @@ import test from 'node:test';
 import { demoLevel } from '../demo/demoLevel.ts';
 import { parseLevel } from '../game/game.ts';
 import {
-  LOCAL_BATTLE_RULES, localWinner, playLocalMove, startLocalBattle,
+  localWinner, playLocalMove, startLocalBattle,
 } from './localBattle.ts';
 
 test('local example uses a generated five-word Battle board', () => {
   const candidate = JSON.parse(readFileSync(new URL('./local-level.json', import.meta.url)));
   const level = parseLevel({ ...candidate, puzzleId: 1, revision: 1,
-    date: 'local', budget: LOCAL_BATTLE_RULES.maxTurns });
+    date: 'local', budget: candidate.par + 5 });
   assert.equal(level.cols, 6);
   assert.equal(level.rows, 6);
   assert.equal(level.words.length, 5);
@@ -78,15 +78,16 @@ test('invalid or out-of-turn moves leave the board and turn unchanged', () => {
   assert.strictEqual(same.state, state);
 });
 
-test('turn limit ends an unfinished tied match', () => {
+test('an unfinished match continues beyond eighteen moves', () => {
   let state = startLocalBattle(demoLevel);
-  for (let turn = 0; turn < LOCAL_BATTLE_RULES.maxTurns; turn++) {
+  for (let turn = 0; turn < 20; turn++) {
     const move = playLocalMove(demoLevel, state, state.turn, 0, 1);
     assert.equal(move.accepted, true);
     state = move.state;
   }
-  assert.equal(state.finished, 'TURN_LIMIT');
+  assert.equal(state.turnsPlayed, 20);
+  assert.equal(state.finished, null);
   assert.deepEqual(state.scores, [0, 0]);
   assert.equal(localWinner(state), null);
-  assert.equal(playLocalMove(demoLevel, state, state.turn, 0, 1).reason, 'FINISHED');
+  assert.equal(playLocalMove(demoLevel, state, state.turn, 0, 1).accepted, true);
 });

@@ -28,7 +28,7 @@ export default defineConfig(({ command, mode }) => {
   }
 
   return {
-    plugins: localAdminProxy ? [{
+    plugins: command === 'serve' ? [{
       name: 'orbit-local-candidate-generator',
       configureServer(server) {
         server.middlewares.use('/__orbit-local/generate-battle', async (request, response) => {

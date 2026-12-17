@@ -30,6 +30,12 @@ export function playBattleTick(): void {
 }
 
 export function playBattleTurn(yourTurn: boolean): void {
-  tone(yourTurn ? 660 : 520, 0.15);
-  tone(yourTurn ? 880 : 390, 0.18, 0.13);
+  if (yourTurn) {
+    tone(660, 0.13);
+    tone(880, 0.14, 0.11);
+    tone(1100, 0.2, 0.23);
+  } else {
+    tone(520, 0.15);
+    tone(390, 0.2, 0.13);
+  }
 }

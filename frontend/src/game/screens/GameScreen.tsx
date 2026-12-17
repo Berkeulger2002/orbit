@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { isDemo } from '../../api.ts';
 import Board from '../components/Board.tsx';
 import { printDate } from '../gameFlow.ts';
@@ -12,119 +13,142 @@ export default function GameScreen({ game }: {
     returnToday, movesLeft, notice, syncError, syncing,
     syncResult, openStats,
   } = game;
+
+  const boardFrameRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const container = boardFrameRef.current;
+    if (!container || !swapFlash) return;
+
+    const cells = container.querySelectorAll<HTMLElement>('.cell--swapped');
+    if (cells.length !== 2) return;
+
+    const [a, b] = cells;
+    const rectA = a.getBoundingClientRect();
+    const rectB = b.getBoundingClientRect();
+
+    const dx = rectB.left - rectA.left;
+    const dy = rectB.top - rectA.top;
+
+    a.style.setProperty('--swap-dx', `${dx}px`);
+    a.style.setProperty('--swap-dy', `${dy}px`);
+    b.style.setProperty('--swap-dx', `${-dx}px`);
+    b.style.setProperty('--swap-dy', `${-dy}px`);
+  }, [swapFlash]);
+
   return (
-        <main className="game-layout">
-          {loading ? (
-              <div className="center-message">
-                <span className="spinner" />
-                Bulmaca yükleniyor…
-              </div>
-          ) : error ? (
-              <div className="center-message">
+      <main className="game-layout">
+        {loading ? (
+            <div className="center-message">
+              <span className="spinner" />
+              Bulmaca yükleniyor…
+            </div>
+        ) : error ? (
+            <div className="center-message">
             <span className="message-icon">
               !
             </span>
 
-                <h1>Bulmaca yüklenemedi</h1>
-                <p>{error}</p>
+              <h1>Bulmaca yüklenemedi</h1>
+              <p>{error}</p>
 
-                <button
-                    className="primary-button"
-                    onClick={() =>
-                        void boot(requestedDate)
-                    }
-                >
-                  Tekrar dene
-                </button>
-              </div>
-          ) : level && progress ? (
-              <>
-                <h1 className="print-title">
-                  {todayDate &&
-                  level.date !== todayDate
-                      ? 'Arşiv baskısı'
-                      : 'Günün baskısı'}
-                </h1>
+              <button
+                  className="primary-button"
+                  onClick={() =>
+                      void boot(requestedDate)
+                  }
+              >
+                Tekrar dene
+              </button>
+            </div>
+        ) : level && progress ? (
+            <>
+              <h1 className="print-title">
+                {todayDate &&
+                level.date !== todayDate
+                    ? 'Arşiv baskısı'
+                    : 'Günün baskısı'}
+              </h1>
 
-                <section
-                    className="print-board-area"
-                    aria-label="Oyun alanı"
+              <section
+                  className="print-board-area"
+                  aria-label="Oyun alanı"
+              >
+                <div className="print-board-frame" ref={boardFrameRef}>
+                  <Board
+                      level={level}
+                      letters={
+                        progress.outcome === 'LOST'
+                            ? level.solution
+                            : letters
+                      }
+                      selected={selected}
+                      onCell={
+                        progress.outcome || progress.offerPending
+                            ? undefined
+                            : chooseCell
+                      }
+                      reveal={!!progress.outcome}
+                      wave={wordWave}
+                      swapped={swapFlash}
+                  />
+                </div>
+
+                <div
+                    className="print-roller"
+                    aria-hidden="true"
                 >
-                  <div className="print-board-frame">
-                    <Board
-                        level={level}
-                        letters={
-                          progress.outcome === 'LOST'
-                              ? level.solution
-                              : letters
+                  <span />
+                </div>
+              </section>
+
+              <section
+                  className="print-details"
+                  aria-label="Günlük bölüm bilgileri"
+              >
+                <div className="print-date">
+                  {isDemo
+                      ? 'Örnek baskı'
+                      : printDate(level.date)}
+                </div>
+
+                {!isDemo &&
+                    todayDate &&
+                    level.date !== todayDate && (
+                        <button
+                            className="print-back-today"
+                            type="button"
+                            onClick={returnToday}
+                        >
+                          ← Bugüne dön
+                        </button>
+                    )}
+
+                {!progress.outcome && !progress.offerPending ? (
+                    <div
+                        className={
+                            `print-moves ` +
+                            `${
+                                movesLeft <= 3
+                                    ? 'print-moves--low'
+                                    : ''
+                            }`
                         }
-                        selected={selected}
-                        onCell={
-                          progress.outcome || progress.offerPending
-                              ? undefined
-                              : chooseCell
-                        }
-                        reveal={!!progress.outcome}
-                        wave={wordWave}
-                        swapped={swapFlash}
-                    />
-                  </div>
+                    >
+                      <strong>{movesLeft}</strong>
+                      <span>hamle kaldı</span>
+                    </div>
+                ) : (
+                    <div className="print-moves print-moves--finished">
+                      <strong>{movesLeft}</strong>
+                      <span>hamle kaldı</span>
+                    </div>
+                )}
 
-                  <div
-                      className="print-roller"
-                      aria-hidden="true"
-                  >
-                    <span />
-                  </div>
-                </section>
-
-                <section
-                    className="print-details"
-                    aria-label="Günlük bölüm bilgileri"
+                <div
+                    className="print-stamp"
+                    aria-hidden="true"
                 >
-                  <div className="print-date">
-                    {isDemo
-                        ? 'Örnek baskı'
-                        : printDate(level.date)}
-                  </div>
-
-                  {!isDemo &&
-                      todayDate &&
-                      level.date !== todayDate && (
-                          <button
-                              className="print-back-today"
-                              type="button"
-                              onClick={returnToday}
-                          >
-                            ← Bugüne dön
-                          </button>
-                      )}
-
-                  {!progress.outcome && !progress.offerPending ? (
-                      <div
-                          className={
-                              `print-moves ` +
-                              `${
-                                  movesLeft <= 3
-                                      ? 'print-moves--low'
-                                      : ''
-                              }`
-                          }
-                      >
-                        <strong>{movesLeft}</strong>
-                        <span>hamle kaldı</span>
-                      </div>
-                  ) : (
-                      <div className="print-moves print-moves--finished">
-                        <strong>{movesLeft}</strong>
-                        <span>hamle kaldı</span>
-                      </div>
-                  )}
-
-                  <div
-                      className="print-stamp"
-                      aria-hidden="true"
-                  >
                 <span>
                   ORBIT
                   <br />
@@ -134,20 +158,20 @@ export default function GameScreen({ game }: {
                       ? 'ÖRNEK'
                       : printDate(level.date)}
                 </span>
-                  </div>
+                </div>
 
-                  <p className="print-instruction">
-                    {progress.outcome
-                        ? isDemo || (todayDate && level.date !== todayDate)
-                            ? 'Bu bölüm bitti.'
-                            : 'Bu bölüm bitti. Yeni günlük bölüm yarın açılacak.'
-                        : 'İki harfe dokun, yerlerini değiştir.'}
-                  </p>
+                <p className="print-instruction">
+                  {progress.outcome
+                      ? isDemo || (todayDate && level.date !== todayDate)
+                          ? 'Bu bölüm bitti.'
+                          : 'Bu bölüm bitti. Yeni günlük bölüm yarın açılacak.'
+                      : 'İki harfe dokun, yerlerini değiştir.'}
+                </p>
 
-                  <div
-                      className="legend"
-                      aria-label="Harf durumları"
-                  >
+                <div
+                    className="legend"
+                    aria-label="Harf durumları"
+                >
                 <span>
                   <i className="legend-dot legend-dot--place">
                     ✓
@@ -155,30 +179,30 @@ export default function GameScreen({ game }: {
                   Yerinde
                 </span>
 
-                    <span>
+                  <span>
                   <i className="legend-dot legend-dot--word">
                     =
                   </i>{' '}
-                      Kelimede
+                    Kelimede
                 </span>
 
-                    <span>
+                  <span>
                   <i className="legend-dot legend-dot--else">
                     ·
                   </i>{' '}
-                      Başka yerde
+                    Başka yerde
                 </span>
-                  </div>
+                </div>
 
-                  {!progress.outcome ? (
-                      <p
-                          className="status-line"
-                          aria-live="polite"
-                      >
-                        {notice}
-                      </p>
-                  ) : (
-                      <div className="result-panel">
+                {!progress.outcome ? (
+                    <p
+                        className="status-line"
+                        aria-live="polite"
+                    >
+                      {notice}
+                    </p>
+                ) : (
+                    <div className="result-panel">
                   <span
                       className="result-symbol"
                       aria-hidden="true"
@@ -188,84 +212,84 @@ export default function GameScreen({ game }: {
                         : '✓'}
                   </span>
 
-                        <h2>
-                          {progress.outcome === 'LOST'
-                              ? 'Bu sefer olmadı'
-                              : 'Baskı tamamlandı!'}
-                        </h2>
+                      <h2>
+                        {progress.outcome === 'LOST'
+                            ? 'Bu sefer olmadı'
+                            : 'Baskı tamamlandı!'}
+                      </h2>
 
-                        <p>
-                          {progress.outcome === 'LOST'
-                              ? 'Hamleler bitti. Yukarıda çözümü görebilirsin.'
-                              : progress.outcome === 'SOLVED_EXTRA'
-                                  ? `${progress.swaps.length} hamlede ek hakla çözdün · puan 0`
-                                  : `${progress.swaps.length} hamlede çözdün · ${movesLeft} hamle kaldı`}
-                        </p>
+                      <p>
+                        {progress.outcome === 'LOST'
+                            ? 'Hamleler bitti. Yukarıda çözümü görebilirsin.'
+                            : progress.outcome === 'SOLVED_EXTRA'
+                                ? `${progress.swaps.length} hamlede ek hakla çözdün · puan 0`
+                                : `${progress.swaps.length} hamlede çözdün · ${movesLeft} hamle kaldı`}
+                      </p>
 
-                        <p className="par-note">
-                          En kısa çözüm: {level.par}{' '}
-                          hamle
-                        </p>
+                      <p className="par-note">
+                        En kısa çözüm: {level.par}{' '}
+                        hamle
+                      </p>
 
-                        {!isDemo && (
-                            <p
-                                className={
-                                    `sync-note ` +
-                                    `${
-                                        syncError
-                                            ? 'sync-note--error'
-                                            : ''
-                                    }`
-                                }
-                            >
-                              {syncing
-                                  ? 'Sonuç gönderiliyor…'
-                                  : syncError ||
-                                  (progress.synced
-                                      ? progress.verified ===
-                                      false
-                                          ? 'Sonuç doğrulanamadı; istatistiklere eklenmedi.'
-                                          : 'Sonuç kaydedildi.'
-                                      : 'Sonuç gönderilmeyi bekliyor.')}
-                            </p>
-                        )}
-
-                        <div className="result-actions">
-                          {!isDemo && !progress.synced && (
-                              <button
-                                  className="primary-button"
-                                  disabled={syncing}
-                                  onClick={() =>
-                                      void syncResult(level, progress)
-                                  }
-                              >
-                                Sonucu tekrar gönder
-                              </button>
-                          )}
-
-                          <button
-                              className="secondary-button"
-                              onClick={() =>
-                                  void openStats()
+                      {!isDemo && (
+                          <p
+                              className={
+                                  `sync-note ` +
+                                  `${
+                                      syncError
+                                          ? 'sync-note--error'
+                                          : ''
+                                  }`
                               }
                           >
-                            İstatistikler
-                          </button>
-                        </div>
+                            {syncing
+                                ? 'Sonuç gönderiliyor…'
+                                : syncError ||
+                                (progress.synced
+                                    ? progress.verified ===
+                                    false
+                                        ? 'Sonuç doğrulanamadı; istatistiklere eklenmedi.'
+                                        : 'Sonuç kaydedildi.'
+                                    : 'Sonuç gönderilmeyi bekliyor.')}
+                          </p>
+                      )}
+
+                      <div className="result-actions">
+                        {!isDemo && !progress.synced && (
+                            <button
+                                className="primary-button"
+                                disabled={syncing}
+                                onClick={() =>
+                                    void syncResult(level, progress)
+                                }
+                            >
+                              Sonucu tekrar gönder
+                            </button>
+                        )}
+
+                        <button
+                            className="secondary-button"
+                            onClick={() =>
+                                void openStats()
+                            }
+                        >
+                          İstatistikler
+                        </button>
                       </div>
-                  )}
-
-                </section>
-
-                {isDemo && (
-                    <p className="demo-note">
-                      Bu bir arayüz önizlemesi. Kendi
-                      bilgisayarında backend adresini
-                      tanımlayınca günlük bölüm açılır.
-                    </p>
+                    </div>
                 )}
-              </>
-          ) : null}
-        </main>
+
+              </section>
+
+              {isDemo && (
+                  <p className="demo-note">
+                    Bu bir arayüz önizlemesi. Kendi
+                    bilgisayarında backend adresini
+                    tanımlayınca günlük bölüm açılır.
+                  </p>
+              )}
+            </>
+        ) : null}
+      </main>
   );
 }
