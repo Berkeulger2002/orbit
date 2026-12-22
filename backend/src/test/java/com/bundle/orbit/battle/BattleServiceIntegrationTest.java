@@ -155,8 +155,13 @@ class BattleServiceIntegrationTest {
         assertFalse(after.letterJokerAvailable());
         assertTrue(battle.current(opponent).letterJokerAvailable());
         assertEquals(BattleRules.score(stored.level(), before.letters(), after.letters(),
-                before.yourSeat(), new BattleSettings(15, 2, 10)).points(),
+                before.yourSeat(), new BattleSettings(15, 2, 6)).points(),
                 after.scores().get(before.yourSeat()));
+        BattleMatch.TurnEvent jokerEvent = mongo.findById(started.matchId(), BattleMatch.class)
+                .turnHistory().get(0);
+        assertEquals("LETTER_JOKER", jokerEvent.kind());
+        assertEquals(after.letters(), jokerEvent.lettersAfter());
+        assertEquals(after.scores(), jokerEvent.scoresAfter());
         assertThrows(ResponseStatusException.class,
                 () -> battle.letterJoker(actor, started.matchId(), chosen, after.version()));
 
@@ -201,7 +206,7 @@ class BattleServiceIntegrationTest {
                 if (!GameRules.canSwap(stored.level(), joined.letters(), a, b)) continue;
                 var after = GameRules.applySwap(joined.letters(), a, b);
                 if (BattleRules.score(stored.level(), joined.letters(), after, 0,
-                        new BattleSettings(15, 2, 10)).points() == 0) {
+                        new BattleSettings(15, 2, 6)).points() == 0) {
                     from = a;
                     to = b;
                     break;
@@ -312,7 +317,7 @@ class BattleServiceIntegrationTest {
                 null, null, null, List.of(), List.of(0, 0), 0, 0, 0,
                 aliceWaiting.createdAt().plusMillis(1), null, null, List.of(), null, null,
                 List.of(-1, -1), List.of(false, false), null,
-                null, null, null, List.of(0, 0), null, false));
+                null, null, null, List.of(0, 0), null, false, List.of()));
 
         BattleView bobJoined = battle.current(bob);
 
@@ -358,14 +363,14 @@ class BattleServiceIntegrationTest {
                 List<String> afterFirst = GameRules.applySwap(initial, first, second);
                 if (BattleRules.solved(match.level(), afterFirst)
                         || BattleRules.score(match.level(), initial, afterFirst, 0,
-                                new BattleSettings(15, 2, 10)).letters() == 0) continue;
+                                new BattleSettings(15, 2, 6)).letters() == 0) continue;
                 for (int third = 0; third < afterFirst.size(); third++) {
                     for (int fourth = third + 1; fourth < afterFirst.size(); fourth++) {
                         if (!GameRules.canSwap(match.level(), afterFirst, third, fourth)) continue;
                         List<String> afterSecond = GameRules.applySwap(afterFirst, third, fourth);
                         if (!BattleRules.solved(match.level(), afterSecond)
                                 && BattleRules.score(match.level(), afterFirst, afterSecond, 0,
-                                        new BattleSettings(15, 2, 10)).letters() > 0) {
+                                        new BattleSettings(15, 2, 6)).letters() > 0) {
                             return new int[][] {{first, second}, {third, fourth}};
                         }
                     }
@@ -436,6 +441,20 @@ class BattleServiceIntegrationTest {
         throw new AssertionError("Test tahtasında yasal takas bulunamadı.");
     }
 
+    private int[] legalSwapWithoutNewCorrectLetter(BattleMatch match, List<String> letters) {
+        List<String> solution = match.level().solution();
+        for (int from = 0; from < letters.size(); from++) {
+            for (int to = from + 1; to < letters.size(); to++) {
+                if (GameRules.canSwap(match.level(), letters, from, to)
+                        && !letters.get(to).equals(solution.get(from))
+                        && !letters.get(from).equals(solution.get(to))) {
+                    return new int[] {from, to};
+                }
+            }
+        }
+        throw new AssertionError("Test tahtasında puansız yasal takas bulunamadı.");
+    }
+
     @Test
     void nineteenthMoveDoesNotFinishAnUnsolvedMatch() {
         String alice = UUID.randomUUID().toString();
@@ -472,10 +491,15 @@ class BattleServiceIntegrationTest {
                     new Update().set("deadlineAt", Instant.now().minusSeconds(1)),
                     BattleMatch.class);
             BattleView afterTimeout = battle.current(alice);
+            List<BattleMatch.TurnEvent> history = mongo.findById(matchId, BattleMatch.class)
+                    .turnHistory();
+            BattleMatch.TurnEvent timeoutEvent = history.get(history.size() - 1);
+            assertEquals("TIMEOUT", timeoutEvent.kind());
+            assertEquals(afterTimeout.letters(), timeoutEvent.lettersAfter());
             if (turn == 2) break;
             assertEquals("ACTIVE", afterTimeout.status());
             BattleMatch stored = mongo.findById(matchId, BattleMatch.class);
-            int[] swap = legalSwap(stored, afterTimeout.letters(), true);
+            int[] swap = legalSwapWithoutNewCorrectLetter(stored, afterTimeout.letters());
             String actor = afterTimeout.turnSeat() == afterTimeout.yourSeat() ? alice : bob;
             assertEquals(1 - idleSeat, afterTimeout.turnSeat());
             battle.move(actor, matchId, UUID.randomUUID().toString(),
@@ -509,7 +533,7 @@ class BattleServiceIntegrationTest {
         BattleView before = battle.current(alice);
         BattleMatch stored = mongo.findById(matchId, BattleMatch.class);
         int actorSeat = before.turnSeat();
-        int[] swap = legalSwap(stored, before.letters(), true);
+        int[] swap = legalSwapWithoutNewCorrectLetter(stored, before.letters());
         String actor = before.turnSeat() == before.yourSeat() ? alice : bob;
         BattleView moved = battle.move(actor, matchId, UUID.randomUUID().toString(),
                 before.version(), swap[0], swap[1]);
@@ -541,6 +565,39 @@ class BattleServiceIntegrationTest {
         assertThrows(ResponseStatusException.class,
                 () -> battle.resign(UUID.randomUUID().toString(), matchId));
         assertEquals("WAITING", battle.join(bob).status());
+    }
+
+    @Test
+    void finishedMatchShowsRecordedMovesWithoutChangingScores() {
+        String alice = UUID.randomUUID().toString();
+        String bob = UUID.randomUUID().toString();
+        String matchId = battle.join(alice).matchId();
+        BattleView started = battle.join(bob);
+        BattleMatch stored = mongo.findById(matchId, BattleMatch.class);
+        int[] swap = legalSwap(stored, started.letters(), true);
+        String actor = started.turnSeat() == started.yourSeat() ? bob : alice;
+
+        BattleView moved = battle.move(actor, matchId, UUID.randomUUID().toString(),
+                started.version(), swap[0], swap[1]);
+        assertTrue(moved.turnHistory().isEmpty());
+        BattleMatch afterMove = mongo.findById(matchId, BattleMatch.class);
+        assertEquals(1, afterMove.turnHistory().size());
+        BattleMatch.TurnEvent event = afterMove.turnHistory().get(0);
+        assertEquals("MOVE", event.kind());
+        assertEquals(1, event.turn());
+        assertEquals(moved.lastAward().seat(), event.seat());
+        assertEquals(moved.lastAward().points(), event.points());
+        assertEquals(moved.lastAward().words(), event.completedWords().size());
+        assertEquals(swap[0], event.from());
+        assertEquals(swap[1], event.to());
+        assertEquals(moved.letters(), event.lettersAfter());
+        assertEquals(moved.states(), event.statesAfter());
+        assertEquals(moved.scores(), event.scoresAfter());
+
+        BattleView finished = battle.resign(alice, matchId);
+        assertEquals(List.of(event), finished.turnHistory());
+        assertEquals(moved.scores(), finished.scores());
+        assertEquals(List.of(event), battle.current(bob).turnHistory());
     }
 
     @Test

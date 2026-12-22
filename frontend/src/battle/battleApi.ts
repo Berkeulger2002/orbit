@@ -1,6 +1,21 @@
 import { apiBase, ApiError, type Session } from '../api.ts';
 import type { CellState, Level } from '../game/game.ts';
 
+export type BattleTurnEvent = {
+  turn: number;
+  seat: number;
+  kind: 'MOVE' | 'LETTER_JOKER' | 'TIMEOUT';
+  points: number;
+  letters: number;
+  completedWords: string[];
+  speedBonus: number;
+  from?: number | null;
+  to?: number | null;
+  lettersAfter?: string[];
+  statesAfter?: CellState[];
+  scoresAfter?: number[];
+};
+
 export type BattleView = {
   matchId: string;
   createdAt: string;
@@ -18,7 +33,7 @@ export type BattleView = {
   states: CellState[];
   board: Pick<Level, 'cols' | 'rows' | 'cells' | 'words'> | null;
   lastAward: { seat: number; points: number; letters: number;
-    words: number; timeout: boolean } | null;
+    words: number; timeout: boolean; speedBonus: number } | null;
   winnerSeat: number | null;
   yourReconnectDeadline: string | null;
   opponentReconnectDeadline: string | null;
@@ -27,6 +42,7 @@ export type BattleView = {
   owlAvailable: boolean;
   letterJokerAvailable: boolean;
   owlHint: { wordId: number; clue: string } | null;
+  turnHistory?: BattleTurnEvent[];
 };
 
 export type BattleInvite = {

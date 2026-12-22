@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Board from '../game/components/Board.tsx';
 import { completedWordWaveFromStates, withSession,
   type WordWave } from '../game/gameFlow.ts';
@@ -11,6 +11,7 @@ import { acceptBattleInvite, battleLobby, battleMove, battleSocketUrl,
 import { remainingBattleSeconds } from './battleClock.ts';
 import { battlePollDelay } from './battlePollPolicy.ts';
 import { acceptBattleView } from './acceptBattleView.ts';
+import BattleReplay, { availableReplayEvents } from './BattleReplay.tsx';
 import { playBattleTick, playBattleTurn, unlockBattleSound } from './battleSound.ts';
 import './battle.css';
 
@@ -40,6 +41,7 @@ export default function BattleOnlineApp() {
   const previousBoard = useRef<BattleView | null>(null);
   const [jokerMode, setJokerMode] = useState<'owl' | 'letter' | null>(null);
   const [hintOpen, setHintOpen] = useState(true);
+  const [replayOpen, setReplayOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [clock, setClock] = useState(Date.now());
@@ -50,6 +52,7 @@ export default function BattleOnlineApp() {
   const lastRefreshAt = useRef(0);
   const refreshRunning = useRef<Promise<void> | null>(null);
   const refreshQueued = useRef(false);
+  const lastReplayMatchId = useRef<string | null>(null);
 
   const accept = useCallback((view: BattleView | null) => {
     const received = view && { ...view, receivedAt: Date.now() };
@@ -347,12 +350,26 @@ export default function BattleOnlineApp() {
     return () => window.clearTimeout(timer);
   }, [awardKey]);
   const winner = match?.winnerSeat;
+  const replayEvents = useMemo(() => match ? availableReplayEvents(match) : [], [match]);
+  useEffect(() => {
+    if (match?.status === 'FINISHED' && replayEvents.length
+        && lastReplayMatchId.current !== match.matchId) {
+      lastReplayMatchId.current = match.matchId;
+      setReplayOpen(true);
+    }
+  }, [match?.matchId, match?.status, replayEvents.length]);
+  const replayOverlay = useMemo(() => match?.status === 'FINISHED' && replayOpen
+    && replayEvents.length ? <BattleReplay match={match} events={replayEvents} busy={busy}
+      onClose={() => setReplayOpen(false)}
+      onRematch={() => { setReplayOpen(false); rematch(); }}
+      onSearch={() => { setReplayOpen(false); void search(); }} /> : null,
+  [match, replayOpen, replayEvents, busy]);
   const hintedWord = match?.board?.words.find(word => word.id === match.owlHint?.wordId);
   const canAcceptInvite = !match || match.status === 'CANCELLED'
     || match.status === 'FINISHED';
 
   return <div className={`app-shell print-game battle-local battle-online ${playing
-    ? `battle-online--active ${yourTurn ? 'battle-online--your-turn' : 'battle-online--opponent-turn'}`
+    ? `battle-online--active battle-online--turn-${match.turnSeat} ${yourTurn ? 'battle-online--your-turn' : 'battle-online--opponent-turn'}`
     : match?.status === 'FINISHED' ? 'battle-online--finished' : ''} ${wordWave?.sequence === match?.version ? 'battle-online--word-wave' : ''}`}>
     <div className="paper-texture" aria-hidden="true" />
     <header className="topbar battle-topbar">
@@ -379,8 +396,13 @@ export default function BattleOnlineApp() {
         </span>
         <strong className={remaining <= 3 ? 'battle-status-time battle-status-time--urgent' : 'battle-status-time'}
           aria-label={`${remaining} saniye kaldı`}>{remaining}<small> sn</small></strong>
-        <span className="battle-status-score">Sen {match.scores[match.yourSeat]}
-          <span aria-hidden="true"> · </span>Rakip {match.scores[1 - match.yourSeat]}</span>
+        <span className="battle-status-score">
+          <span className={`battle-status-player battle-status-player--seat-${match.yourSeat}`}>
+            Sen {match.scores[match.yourSeat]}</span>
+          <span aria-hidden="true"> · </span>
+          <span className={`battle-status-player battle-status-player--seat-${1 - match.yourSeat}`}>
+            Rakip {match.scores[1 - match.yourSeat]}</span>
+        </span>
         <span className="battle-status-turns">{match.turnsPlayed} hamle</span>
         <button type="button" className="battle-sound-toggle"
           aria-label={soundEnabled ? 'Sesi kapat' : 'Sesi aç'}
@@ -393,7 +415,8 @@ export default function BattleOnlineApp() {
         {award && visibleAwardKey === awardKey && <div className="battle-award">
           <strong>{award.timeout ? 'Süre doldu' : `+${award.points} puan`}</strong>
           <span>{award.seat === match.yourSeat ? 'Sen' : 'Rakip'} · {award.letters} yeni doğru harf
-            {' · '}{award.words} tamamlanan kelime</span>
+            {' · '}{award.words} tamamlanan kelime
+            {award.speedBonus > 0 && ` · +${award.speedBonus} hız bonusu`}</span>
         </div>}
       </div>}
       {playing && match.opponentReconnectDeadline && <div className="battle-reconnect-notice" role="status">
@@ -505,7 +528,7 @@ export default function BattleOnlineApp() {
         </div> : <>
           <div className="battle-scores">
             {match.scores.map((score, seat) => <div key={seat}
-              className={`battle-score ${playing && match.turnSeat === seat
+              className={`battle-score battle-score--seat-${seat} ${playing && match.turnSeat === seat
                 ? 'battle-score--active' : ''}`}>
               <span>{seat === match.yourSeat ? 'Sen'
                 : match.opponentUsername === 'Orbit Bot' ? 'Orbit Bot'
@@ -538,6 +561,8 @@ export default function BattleOnlineApp() {
               <button type="button" disabled={busy}
                 onClick={() => void search()}>Yeni rakip ara</button>
             </div>
+            {!!replayEvents.length && <button type="button" className="battle-replay-open"
+              onClick={() => setReplayOpen(true)}>Maç özetini aç</button>}
           </div>}
         </>}
         {notice && <p className="battle-notice" role="status">{notice}</p>}
@@ -545,5 +570,6 @@ export default function BattleOnlineApp() {
         <p className="battle-prototype-note">Deneme sürümü. Aynı maç iki cihazda sunucu üzerinden oynanır.</p>
       </aside>
     </main>
+    {replayOverlay}
   </div>;
 }

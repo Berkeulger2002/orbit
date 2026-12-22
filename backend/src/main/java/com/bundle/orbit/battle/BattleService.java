@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -186,7 +188,7 @@ public class BattleService {
                     null, null, null, List.of(), List.of(0, 0), 0, 0, 0,
                     now, null, null, List.of(), null, null,
                     List.of(-1, -1), List.of(false, false), null,
-                    null, null, null, List.of(0, 0), null, false));
+                    null, null, null, List.of(0, 0), null, false, List.of()));
             events.changed(created.players());
             return view(created, userId);
         } catch (org.springframework.dao.DuplicateKeyException | com.mongodb.DuplicateKeyException exception) {
@@ -199,18 +201,42 @@ public class BattleService {
     private BattleLevel.PoolEntry chooseLevel(List<String> players) {
         List<BattlePlayerHistory> seen = mongo.find(Query.query(
                 Criteria.where("userId").in(players)), BattlePlayerHistory.class);
+        List<BattleLevel.PoolEntry> allLevels = pool.all();
+        Map<String, BattleLevel.PoolEntry> byPuzzle = new HashMap<>();
+        allLevels.forEach(entry -> byPuzzle.put(entry.puzzleHash(), entry));
         Set<String> usedPuzzles = new HashSet<>();
         Set<String> recentShapes = new HashSet<>();
+        Set<String> recentWords = new HashSet<>();
         seen.stream().sorted(Comparator.comparing(BattlePlayerHistory::firstSeenAt).reversed())
-                .limit(8).forEach(item -> recentShapes.add(item.shapeHash()));
+                .limit(8).forEach(item -> {
+                    recentShapes.add(item.shapeHash());
+                    BattleLevel.PoolEntry previous = byPuzzle.get(item.puzzleHash());
+                    if (previous != null) recentWords.addAll(levelWords(previous));
+                });
         seen.forEach(item -> usedPuzzles.add(item.puzzleHash()));
-        List<BattleLevel.PoolEntry> fresh = pool.all().stream()
+        List<BattleLevel.PoolEntry> fresh = allLevels.stream()
                 .filter(item -> !usedPuzzles.contains(item.puzzleHash())).toList();
         if (fresh.isEmpty()) throw new NoFreshLevelException();
         List<BattleLevel.PoolEntry> varied = fresh.stream()
                 .filter(item -> !recentShapes.contains(item.shapeHash())).toList();
         List<BattleLevel.PoolEntry> choices = varied.isEmpty() ? fresh : varied;
-        return choices.get(ThreadLocalRandom.current().nextInt(choices.size()));
+        int smallestOverlap = choices.stream().mapToInt(item ->
+                (int) levelWords(item).stream().filter(recentWords::contains).count())
+                .min().orElse(0);
+        List<BattleLevel.PoolEntry> leastRepeated = choices.stream().filter(item ->
+                levelWords(item).stream().filter(recentWords::contains).count()
+                        == smallestOverlap).toList();
+        return leastRepeated.get(ThreadLocalRandom.current().nextInt(leastRepeated.size()));
+    }
+
+    private Set<String> levelWords(BattleLevel.PoolEntry entry) {
+        Set<String> words = new HashSet<>();
+        entry.level().words().forEach(word -> {
+            StringBuilder text = new StringBuilder();
+            word.cells().forEach(id -> text.append(entry.level().solution().get(id)));
+            words.add(text.toString());
+        });
+        return words;
     }
 
     BattleMatch createDirectMatch(List<String> players, Instant now) {
@@ -232,7 +258,7 @@ public class BattleService {
                 ThreadLocalRandom.current().nextInt(2), 0, 0, now,
                 now.plusSeconds(settings.turnSeconds()), null, List.of(), null, null,
                 List.of(-1, -1), List.of(false, false), chosen.clues(),
-                null, null, null, List.of(0, 0), null, false));
+                null, null, null, List.of(0, 0), null, false, List.of()));
         for (String player : players) {
             mongo.insert(new BattlePlayerHistory(UUID.randomUUID().toString(),
                     player, chosen.puzzleHash(), chosen.shapeHash(), match.id(), now));
@@ -299,6 +325,11 @@ public class BattleService {
                 seat, settings);
         List<Integer> scores = new ArrayList<>(match.scores());
         scores.set(seat, scores.get(seat) + award.points());
+        BattleMatch.TurnEvent turnEvent = new BattleMatch.TurnEvent(match.turnsPlayed() + 1,
+                seat, "LETTER_JOKER", award.points(), award.letters(),
+                BattleRules.completedWords(match.level(), match.letters(), letters),
+                award.speedBonus(), target, source, letters,
+                GameRules.computeStates(match.level(), letters), scores);
         List<Boolean> used = new ArrayList<>(List.of(letterUsed(match, 0), letterUsed(match, 1)));
         used.set(seat, true);
         boolean finished = BattleRules.solved(match.level(), letters);
@@ -307,6 +338,7 @@ public class BattleService {
                         .and("deadlineAt").gt(now)),
                 new Update().set("letters", letters).set("scores", scores)
                         .set("letterJokerUsed", used).set("lastAward", award)
+                        .push("turnHistory").slice(-200).each(turnEvent)
                         .set("status", finished ? "FINISHED" : "ACTIVE")
                         .set("open", !finished)
                         .set("deadlineAt", finished ? null : match.deadlineAt())
@@ -350,9 +382,14 @@ public class BattleService {
 
         List<String> letters = GameRules.applySwap(match.letters(), from, to);
         BattleRules.Award award = BattleRules.score(match.level(), match.letters(), letters, seat,
-                settings);
+                settings, match.deadlineAt(), now, userId.startsWith("bot:"));
         List<Integer> scores = new ArrayList<>(match.scores());
         scores.set(seat, scores.get(seat) + award.points());
+        BattleMatch.TurnEvent turnEvent = new BattleMatch.TurnEvent(match.turnsPlayed() + 1,
+                seat, "MOVE", award.points(), award.letters(),
+                BattleRules.completedWords(match.level(), match.letters(), letters),
+                award.speedBonus(), from, to, letters,
+                GameRules.computeStates(match.level(), letters), scores);
         int turnsPlayed = match.turnsPlayed() + 1;
         boolean finished = BattleRules.solved(match.level(), letters);
         boolean bonusTurn = !finished && award.letters() > 0
@@ -366,6 +403,7 @@ public class BattleService {
         Update update = new Update().set("letters", letters).set("scores", scores)
                 .set("lastAward", award).set("lastMoveId", moveId)
                 .push("usedMoveIds").slice(-100).each(moveId)
+                .push("turnHistory").slice(-200).each(turnEvent)
                 .set("timeoutStreaks", timeoutStreaks)
                 .set("turnsPlayed", turnsPlayed)
                 .set("turnSeat", bonusTurn ? seat : 1 - seat)
@@ -537,13 +575,18 @@ public class BattleService {
             int timedOutSeat = match.turnSeat();
             List<Integer> timeoutStreaks = new ArrayList<>(timeoutStreaks(match));
             timeoutStreaks.set(timedOutSeat, timeoutStreaks.get(timedOutSeat) + 1);
-            BattleRules.Award award = new BattleRules.Award(timedOutSeat, 0, 0, 0, true);
+            BattleRules.Award award = new BattleRules.Award(timedOutSeat, 0, 0, 0, true, 0);
+            BattleMatch.TurnEvent turnEvent = new BattleMatch.TurnEvent(turnsPlayed,
+                    timedOutSeat, "TIMEOUT", 0, 0, List.of(), 0, null, null,
+                    match.letters(), GameRules.computeStates(match.level(), match.letters()),
+                    match.scores());
             BattleMatch saved = mongo.findAndModify(
                     Query.query(Criteria.where("_id").is(match.id())
                             .and("version").is(match.version())
                             .and("status").is("ACTIVE")
                             .and("deadlineAt").lte(Instant.now())),
                     new Update().set("lastAward", award)
+                            .push("turnHistory").slice(-200).each(turnEvent)
                             .set("turnSeat", 1 - match.turnSeat())
                             .set("bonusTurn", false)
                             .set("turnsPlayed", turnsPlayed)
@@ -674,7 +717,9 @@ public class BattleService {
                 active && !letterUsed(match, seat), hint,
                 disconnectUntil(match, seat), disconnectUntil(match, 1 - seat),
                 match.forfeitedSeat(), match.finishReason(),
-                Boolean.TRUE.equals(match.bonusTurn()));
+                Boolean.TRUE.equals(match.bonusTurn()),
+                "FINISHED".equals(match.status()) && match.turnHistory() != null
+                        ? match.turnHistory() : List.of());
     }
 
     private ResponseStatusException conflict(String message) {

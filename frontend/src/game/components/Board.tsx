@@ -11,6 +11,7 @@ export default function Board({
                                   reveal = false,
                                   wave = null,
                                   swapped = null,
+                                  highlightCells,
                                   guideCells,
                                   serverStates,
                                   hintedWordId = null,
@@ -26,6 +27,7 @@ export default function Board({
     reveal?: boolean;
     wave?: WordWave | null;
     swapped?: { sequence: string | number; cells: readonly number[] } | null;
+    highlightCells?: readonly number[];
     guideCells?: readonly number[];
     serverStates?: CellState[];
     hintedWordId?: number | null;
@@ -171,6 +173,7 @@ export default function Board({
                                 `${guideCells?.includes(cell.id) ? 'cell--guided' : ''} ` +
                                 `${waveActive ? 'cell--word-wave' : ''} ` +
                                 `${swapActive ? 'cell--swapped' : ''} ` +
+                                `${highlightCells?.includes(cell.id) ? 'cell--replay-highlight' : ''} ` +
                                 `${hintedWord?.cells.includes(cell.id) ? 'cell--hinted' : ''}`
                             }
                             style={

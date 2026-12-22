@@ -1,5 +1,6 @@
 package com.bundle.orbit.battle;
 
+import com.bundle.orbit.game.GameRules;
 import com.bundle.orbit.level.LevelPayload;
 import java.time.Instant;
 import java.util.List;
@@ -34,6 +35,13 @@ public record BattleMatch(
         Integer forfeitedSeat,
         List<Integer> timeoutStreaks,
         String finishReason,
-        Boolean bonusTurn
+        Boolean bonusTurn,
+        List<TurnEvent> turnHistory
 ) {
+    public record TurnEvent(int turn, int seat, String kind, int points,
+                            int letters, List<String> completedWords,
+                            int speedBonus, Integer from, Integer to,
+                            List<String> lettersAfter,
+                            List<GameRules.CellState> statesAfter,
+                            List<Integer> scoresAfter) { }
 }
