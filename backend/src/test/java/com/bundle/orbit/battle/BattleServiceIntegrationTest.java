@@ -49,6 +49,38 @@ class BattleServiceIntegrationTest {
     void cleanIsolatedDatabase() {
         mongo.remove(new Query(), BattleMatch.class);
         mongo.remove(new Query(), BattlePlayerHistory.class);
+        mongo.remove(new Query(), BattleChatMessage.class);
+    }
+
+    @Test
+    void presetChatPersistsOnlyForMatchPlayersAndSharesEmoteCooldown() {
+        String alice = UUID.randomUUID().toString();
+        String bob = UUID.randomUUID().toString();
+        String outsider = UUID.randomUUID().toString();
+        battle.join(alice);
+        BattleView started = battle.join(bob);
+        String matchId = started.matchId();
+
+        battle.sendChat(outsider, matchId, "hello");
+        battle.sendChat(alice, matchId, "unlisted");
+        assertEquals(0, mongo.count(new Query(), BattleChatMessage.class));
+
+        battle.sendChat(alice, matchId, "hello");
+        BattleChatMessage saved = mongo.findOne(new Query(), BattleChatMessage.class);
+        assertNotNull(saved);
+        assertEquals(matchId, saved.matchId());
+        assertEquals(alice, saved.userId());
+        assertEquals("Merhaba!", saved.text());
+
+        battle.sendChat(alice, matchId, "nice_move");
+        battle.sendEmote(alice, matchId, "clap");
+        assertEquals(1, mongo.count(new Query(), BattleChatMessage.class));
+        battle.sendChat(bob, matchId, "repeat");
+        assertEquals(2, mongo.count(new Query(), BattleChatMessage.class));
+        BattleChatMessage rematchMessage = mongo.findOne(
+                Query.query(Criteria.where("userId").is(bob)), BattleChatMessage.class);
+        assertNotNull(rematchMessage);
+        assertEquals("Rövanş isterim", rematchMessage.text());
     }
 
     @Test

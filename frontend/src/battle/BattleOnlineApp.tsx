@@ -3,11 +3,11 @@ import Board from '../game/components/Board.tsx';
 import { completedWordWaveFromStates, withSession,
   type WordWave } from '../game/gameFlow.ts';
 import type { Session } from '../api.ts';
-import { acceptBattleInvite, battleLobby, battleMove, battleSocketUrl,
+import { acceptBattleInvite, BATTLE_CHAT_PRESETS, BATTLE_EMOTES, battleLobby, battleMove, battleSocketUrl,
   cancelBattleInvite, cancelBattleSearch, currentBattle, declineBattleInvite,
   inviteBattlePlayer, requestBattleRematch, resignBattle, searchBattle, setBattleUsername,
   useBattleLetterJoker, useBattleOwl,
-  type BattleLobby, type BattleView } from './battleApi.ts';
+  type BattleChatPresetId, type BattleEmoteId, type BattleLobby, type BattleView } from './battleApi.ts';
 import { remainingBattleSeconds } from './battleClock.ts';
 import { battlePollDelay } from './battlePollPolicy.ts';
 import { acceptBattleView } from './acceptBattleView.ts';
@@ -46,6 +46,12 @@ export default function BattleOnlineApp() {
   const [error, setError] = useState('');
   const [clock, setClock] = useState(Date.now());
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [emoteOpen, setEmoteOpen] = useState(false);
+  const [activeReaction, setActiveReaction] = useState<{
+    key: string; seat: number; label: string; kind: 'emote' | 'chat' } | null>(null);
+  const [emoteCooldown, setEmoteCooldown] = useState(false);
+  const socketRef = useRef<WebSocket | null>(null);
+  const activeMatchId = useRef<string | null>(null);
   const lastTurn = useRef<string | null>(null);
   const lastTick = useRef<string | null>(null);
   const matchStatus = useRef<BattleView['status'] | null>(null);
@@ -69,10 +75,10 @@ export default function BattleOnlineApp() {
         refreshQueued.current = false;
         lastRefreshAt.current = Date.now();
         try {
-          const result  = await withSession(async ready => {
+          const result = await withSession(async ready => {
             const current = await currentBattle(ready);
             return { current, lobby: current?.status === 'ACTIVE'
-              ? null : await battleLobby(ready) };
+                  ? null : await battleLobby(ready) };
           });
           setSession(result.session);
           accept(result.value.current);
@@ -90,8 +96,10 @@ export default function BattleOnlineApp() {
 
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => { matchStatus.current = match?.status ?? null; }, [match?.status]);
+  activeMatchId.current = match?.matchId ?? null;
   useEffect(() => { setSelected(null); }, [match?.matchId, match?.version]);
   useEffect(() => { setJokerMode(null); setHintOpen(true); }, [match?.matchId]);
+  useEffect(() => { setEmoteOpen(false); setActiveReaction(null); }, [match?.matchId, match?.status]);
   useLayoutEffect(() => {
     const previous = previousBoard.current;
     previousBoard.current = match;
@@ -102,12 +110,12 @@ export default function BattleOnlineApp() {
     }
     if (previous.version === match.version || !match.board) return;
     const changed = match.letters.flatMap((letter, id) =>
-      letter !== previous.letters[id] ? [id] : []);
+        letter !== previous.letters[id] ? [id] : []);
     setSwapFlash(changed.length ? {
       sequence: `${match.matchId}-${match.version}`, cells: changed,
     } : null);
     const delays = completedWordWaveFromStates(
-      match.board.words, previous.states, match.states);
+        match.board.words, previous.states, match.states);
     setWordWave(delays ? { sequence: match.version, delays } : null);
   }, [match?.matchId, match?.version]);
   useEffect(() => {
@@ -115,6 +123,11 @@ export default function BattleOnlineApp() {
     const timer = window.setTimeout(() => setWordWave(null), 1800);
     return () => window.clearTimeout(timer);
   }, [wordWave]);
+  useEffect(() => {
+    if (!activeReaction) return;
+    const timer = window.setTimeout(() => setActiveReaction(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [activeReaction]);
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 200);
     return () => window.clearInterval(timer);
@@ -138,19 +151,35 @@ export default function BattleOnlineApp() {
     const connect = () => {
       if (stopped) return;
       socket = new WebSocket(battleSocketUrl());
+      socketRef.current = socket;
       socket.onopen = () => {
         retries = 0;
         socket?.send(JSON.stringify({ type: 'AUTH', token: session.token }));
       };
       socket.onmessage = event => {
-        const type = JSON.parse(event.data as string).type as string;
-        if (type === 'READY') socketReady = true;
-        if ((type === 'READY' || type === 'CHANGED') && !document.hidden) {
+        const data = JSON.parse(event.data as string) as {
+          type: string; matchId?: string; seat?: number;
+          emoteId?: BattleEmoteId; messageId?: BattleChatPresetId; at?: number;
+        };
+        if (data.type === 'READY') socketReady = true;
+        if ((data.type === 'READY' || data.type === 'CHANGED') && !document.hidden) {
           void refresh();
+        }
+        if (data.type === 'emote.sent' && typeof data.seat === 'number' && data.emoteId) {
+          const label = BATTLE_EMOTES.find(item => item.id === data.emoteId)?.label;
+          if (label) setActiveReaction({ key: `${data.seat}-${data.at ?? Date.now()}`,
+            seat: data.seat, label, kind: 'emote' });
+        }
+        if (data.type === 'chat.sent' && data.matchId === activeMatchId.current
+            && typeof data.seat === 'number' && data.messageId) {
+          const label = BATTLE_CHAT_PRESETS.find(item => item.id === data.messageId)?.label;
+          if (label) setActiveReaction({ key: `${data.seat}-${data.at ?? Date.now()}`,
+            seat: data.seat, label, kind: 'chat' });
         }
       };
       socket.onclose = () => {
         socketReady = false;
+        if (socketRef.current === socket) socketRef.current = null;
         if (!stopped) {
           retries = Math.min(retries + 1, 5);
           reconnectTimer = window.setTimeout(connect, 500 * 2 ** retries);
@@ -177,6 +206,7 @@ export default function BattleOnlineApp() {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onVisible);
       socket?.close();
+      if (socketRef.current === socket) socketRef.current = null;
     };
   }, [session?.token, refresh]);
 
@@ -206,7 +236,7 @@ export default function BattleOnlineApp() {
   function saveUsername() {
     void action(async () => {
       const result = await withSession(ready =>
-        setBattleUsername(ready, usernameInput));
+          setBattleUsername(ready, usernameInput));
       if (!result.value) throw new Error('Kullanıcı adı kaydedilemedi.');
       setSession(result.session);
       setUsernameInput('');
@@ -218,7 +248,7 @@ export default function BattleOnlineApp() {
   function sendInvite() {
     void action(async () => {
       const result = await withSession(ready =>
-        inviteBattlePlayer(ready, opponentInput));
+          inviteBattlePlayer(ready, opponentInput));
       if (!result.value) throw new Error('Maç isteği gönderilemedi.');
       setOpponentInput('');
       await refresh();
@@ -247,7 +277,7 @@ export default function BattleOnlineApp() {
     if (!match) return;
     void action(async () => {
       const result = await withSession(ready =>
-        requestBattleRematch(ready, match.matchId));
+          requestBattleRematch(ready, match.matchId));
       if (!result.value) throw new Error('Rövanş isteği gönderilemedi.');
       if (result.value.match) accept(result.value.match);
       await refresh();
@@ -280,14 +310,14 @@ export default function BattleOnlineApp() {
 
   async function onCell(id: number) {
     if (!session || !match || busy || match.status !== 'ACTIVE'
-      || match.turnSeat !== match.yourSeat) return;
+        || match.turnSeat !== match.yourSeat) return;
     if (selected === null) { setSelected(id); return; }
     if (selected === id) { setSelected(null); return; }
     setSelected(null);
     setBusy(true);
     try {
       const result = await withSession(ready => battleMove(
-        ready, match, selected, id, newMoveId()));
+          ready, match, selected, id, newMoveId()));
       setSession(result.session);
       accept(result.value);
       setError('');
@@ -313,7 +343,7 @@ export default function BattleOnlineApp() {
     if (!match) return;
     void action(async () => {
       const result = await withSession(ready =>
-        useBattleLetterJoker(ready, match, target));
+          useBattleLetterJoker(ready, match, target));
       if (!result.value) throw new Error('Harf jokeri kullanılamadı.');
       accept(result.value);
       setJokerMode(null);
@@ -321,8 +351,20 @@ export default function BattleOnlineApp() {
     }, 'Harf jokeri kullanılamadı.');
   }
 
+  function sendReaction(kind: 'emote' | 'chat', id: BattleEmoteId | BattleChatPresetId) {
+    if (!match || !playing || emoteCooldown) return;
+    const ws = socketRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify(kind === 'emote'
+      ? { type: 'emote.send', matchId: match.matchId, emoteId: id }
+      : { type: 'chat.send', matchId: match.matchId, messageId: id }));
+    setEmoteOpen(false);
+    setEmoteCooldown(true);
+    window.setTimeout(() => setEmoteCooldown(false), 3000);
+  }
+
   const remaining = match ? remainingBattleSeconds(match.deadlineAt,
-    match.serverNow, match.receivedAt, clock) : 0;
+      match.serverNow, match.receivedAt, clock) : 0;
   const playing = match?.status === 'ACTIVE';
   const yourTurn = playing && match.turnSeat === match.yourSeat;
   const turnKey = playing ? `${match.matchId}:${match.turnSeat}:${match.turnsPlayed}` : null;
@@ -359,18 +401,18 @@ export default function BattleOnlineApp() {
     }
   }, [match?.matchId, match?.status, replayEvents.length]);
   const replayOverlay = useMemo(() => match?.status === 'FINISHED' && replayOpen
-    && replayEvents.length ? <BattleReplay match={match} events={replayEvents} busy={busy}
-      onClose={() => setReplayOpen(false)}
-      onRematch={() => { setReplayOpen(false); rematch(); }}
-      onSearch={() => { setReplayOpen(false); void search(); }} /> : null,
-  [match, replayOpen, replayEvents, busy]);
+      && replayEvents.length ? <BattleReplay match={match} events={replayEvents} busy={busy}
+                                             onClose={() => setReplayOpen(false)}
+                                             onRematch={() => { setReplayOpen(false); rematch(); }}
+                                             onSearch={() => { setReplayOpen(false); void search(); }} /> : null,
+      [match, replayOpen, replayEvents, busy]);
   const hintedWord = match?.board?.words.find(word => word.id === match.owlHint?.wordId);
   const canAcceptInvite = !match || match.status === 'CANCELLED'
-    || match.status === 'FINISHED';
+      || match.status === 'FINISHED';
 
   return <div className={`app-shell print-game battle-local battle-online ${playing
-    ? `battle-online--active battle-online--turn-${match.turnSeat} ${yourTurn ? 'battle-online--your-turn' : 'battle-online--opponent-turn'}`
-    : match?.status === 'FINISHED' ? 'battle-online--finished' : ''} ${wordWave?.sequence === match?.version ? 'battle-online--word-wave' : ''}`}>
+      ? `battle-online--active battle-online--turn-${match.turnSeat} ${yourTurn ? 'battle-online--your-turn' : 'battle-online--opponent-turn'}`
+      : match?.status === 'FINISHED' ? 'battle-online--finished' : ''} ${wordWave?.sequence === match?.version ? 'battle-online--word-wave' : ''}`}>
     <div className="paper-texture" aria-hidden="true" />
     <header className="topbar battle-topbar">
       <a className="brand" href="/" aria-label="Tek oyunculu Orbit'e dön">
@@ -390,12 +432,12 @@ export default function BattleOnlineApp() {
         <span key={turnKey} className="battle-turn-flash" aria-hidden="true" />
         <span className="battle-turn-label" role="status" aria-live="polite">
           <strong>{match.bonusTurn ? (yourTurn ? 'EK TUR SENDE' : 'RAKİBİN EK TURU')
-            : (yourTurn ? 'SIRA SENDE' : 'SIRA RAKİPTE')}</strong>
+              : (yourTurn ? 'SIRA SENDE' : 'SIRA RAKİPTE')}</strong>
           <small>{yourTurn ? 'Hamleni yap' : match.opponentUsername
-            ? `@${match.opponentUsername} oynuyor` : 'Rakip oynuyor'}</small>
+              ? `@${match.opponentUsername} oynuyor` : 'Rakip oynuyor'}</small>
         </span>
         <strong className={remaining <= 3 ? 'battle-status-time battle-status-time--urgent' : 'battle-status-time'}
-          aria-label={`${remaining} saniye kaldı`}>{remaining}<small> sn</small></strong>
+                aria-label={`${remaining} saniye kaldı`}>{remaining}<small> sn</small></strong>
         <span className="battle-status-score">
           <span className={`battle-status-player battle-status-player--seat-${match.yourSeat}`}>
             Sen {match.scores[match.yourSeat]}</span>
@@ -405,9 +447,9 @@ export default function BattleOnlineApp() {
         </span>
         <span className="battle-status-turns">{match.turnsPlayed} hamle</span>
         <button type="button" className="battle-sound-toggle"
-          aria-label={soundEnabled ? 'Sesi kapat' : 'Sesi aç'}
-          aria-pressed={soundEnabled}
-          onClick={() => { unlockBattleSound(); setSoundEnabled(value => !value); }}>
+                aria-label={soundEnabled ? 'Sesi kapat' : 'Sesi aç'}
+                aria-pressed={soundEnabled}
+                onClick={() => { unlockBattleSound(); setSoundEnabled(value => !value); }}>
           {soundEnabled ? '🔊' : '🔇'}
         </button>
       </div>}
@@ -426,16 +468,16 @@ export default function BattleOnlineApp() {
 
       {match?.board && <section className="battle-board-panel" aria-label="Ortak oyun tahtası">
         <Board level={match.board} letters={match.letters} serverStates={match.states}
-          selected={selected} wave={wordWave} swapped={swapFlash}
-          hintedWordId={match.owlHint?.wordId}
-          showHint={hintOpen && !!match.owlHint}
-          hintPicker={jokerMode === 'owl'}
-          reserveHintSpace
-          onHintWord={jokerMode === 'owl' && !busy ? owl : undefined}
-          onCell={yourTurn && !busy
-            ? jokerMode === 'letter' ? letterJoker
-              : jokerMode === 'owl' ? undefined : id => void onCell(id)
-            : undefined} />
+               selected={selected} wave={wordWave} swapped={swapFlash}
+               hintedWordId={match.owlHint?.wordId}
+               showHint={hintOpen && !!match.owlHint}
+               hintPicker={jokerMode === 'owl'}
+               reserveHintSpace
+               onHintWord={jokerMode === 'owl' && !busy ? owl : undefined}
+               onCell={yourTurn && !busy
+                   ? jokerMode === 'letter' ? letterJoker
+                       : jokerMode === 'owl' ? undefined : id => void onCell(id)
+                   : undefined} />
       </section>}
 
       <aside className="battle-sidebar battle-online-sidebar" aria-label="Maç durumu">
@@ -443,13 +485,13 @@ export default function BattleOnlineApp() {
           <h2>Jokerler</h2>
           <div className="battle-joker-buttons">
             <button type="button" aria-pressed={jokerMode === 'letter'}
-              disabled={busy || !yourTurn || !match.letterJokerAvailable}
-              onClick={() => { setSelected(null); setJokerMode(jokerMode === 'letter' ? null : 'letter'); }}>
+                    disabled={busy || !yourTurn || !match.letterJokerAvailable}
+                    onClick={() => { setSelected(null); setJokerMode(jokerMode === 'letter' ? null : 'letter'); }}>
               🔤 Harf jokeri <span>{match.letterJokerAvailable ? '1' : '0'}</span>
             </button>
             <button type="button" aria-pressed={jokerMode === 'owl'}
-              disabled={busy || !match.owlAvailable}
-              onClick={() => { setSelected(null); setJokerMode(jokerMode === 'owl' ? null : 'owl'); }}>
+                    disabled={busy || !match.owlAvailable}
+                    onClick={() => { setSelected(null); setJokerMode(jokerMode === 'owl' ? null : 'owl'); }}>
               🦉 Baykuş <span>{match.owlAvailable ? '1' : '0'}</span>
             </button>
           </div>
@@ -459,59 +501,59 @@ export default function BattleOnlineApp() {
             <button type="button" onClick={() => setJokerMode(null)}>Vazgeç</button>
           </div>}
           {match.owlHint && !hintOpen && <button type="button" className="battle-hint-reopen"
-            onClick={() => setHintOpen(true)}>🦉 İpucunu tekrar göster</button>}
+                                                 onClick={() => setHintOpen(true)}>🦉 İpucunu tekrar göster</button>}
           {match.owlHint && hintOpen && hintedWord && <div className="battle-owl-hint" role="status">
             <div className="battle-owl-hint-head">
               <strong>🦉 Baykuş</strong>
               <span>{hintedWord.cells.length} harf</span>
               <button type="button" onClick={() => setHintOpen(false)}
-                aria-label="Baykuş ipucunu kapat">×</button>
+                      aria-label="Baykuş ipucunu kapat">×</button>
             </div>
             <div className="battle-owl-letters" aria-label="İpucu verilen kelimenin tahtadaki harfleri">
               {hintedWord.cells.map(id => <span key={id}
-                className={`battle-owl-letter battle-owl-letter--${match.states[id].toLowerCase()}`}>
+                                                className={`battle-owl-letter battle-owl-letter--${match.states[id].toLowerCase()}`}>
                 {match.letters[id]}</span>)}
             </div>
             <p>{match.owlHint.clue}</p>
           </div>}
         </section>}
         {playing && <button type="button" className="battle-resign" disabled={busy}
-          onClick={resign}>Maçtan çekil</button>}
+                            onClick={resign}>Maçtan çekil</button>}
         {!playing && <section className="battle-social" aria-label="Oyuncu ve maç istekleri">
           {lobby?.username ? <p className="battle-username">Kullanıcı adın: <strong>@{lobby.username}</strong></p>
-            : <form onSubmit={event => { event.preventDefault(); saveUsername(); }}>
-              <label htmlFor="battle-username">Kullanıcı adın</label>
-              <div className="battle-social-row">
-                <input id="battle-username" value={usernameInput} maxLength={21}
-                  autoComplete="off" placeholder="Örn. oyuncu_1"
-                  onChange={event => setUsernameInput(event.target.value)} />
-                <button type="submit" disabled={busy || !usernameInput.trim()}>Kaydet</button>
-              </div>
-              <small>Bir arkadaşının seni bulması için adını belirle.</small>
-            </form>}
+              : <form onSubmit={event => { event.preventDefault(); saveUsername(); }}>
+                <label htmlFor="battle-username">Kullanıcı adın</label>
+                <div className="battle-social-row">
+                  <input id="battle-username" value={usernameInput} maxLength={21}
+                         autoComplete="off" placeholder="Örn. oyuncu_1"
+                         onChange={event => setUsernameInput(event.target.value)} />
+                  <button type="submit" disabled={busy || !usernameInput.trim()}>Kaydet</button>
+                </div>
+                <small>Bir arkadaşının seni bulması için adını belirle.</small>
+              </form>}
           {lobby?.username && canAcceptInvite && <form
-            onSubmit={event => { event.preventDefault(); sendInvite(); }}>
+              onSubmit={event => { event.preventDefault(); sendInvite(); }}>
             <label htmlFor="battle-opponent">Kullanıcı adıyla rakip bul</label>
             <div className="battle-social-row">
               <input id="battle-opponent" value={opponentInput} maxLength={21}
-                autoComplete="off" placeholder="Rakibin kullanıcı adı"
-                onChange={event => setOpponentInput(event.target.value)} />
+                     autoComplete="off" placeholder="Rakibin kullanıcı adı"
+                     onChange={event => setOpponentInput(event.target.value)} />
               <button type="submit" disabled={busy || !opponentInput.trim()
-                || !!lobby.outgoing.length}>Maç isteği at</button>
+                  || !!lobby.outgoing.length}>Maç isteği at</button>
             </div>
           </form>}
           {lobby?.outgoing.map(invite => <div className="battle-invite" key={invite.id}>
             <span>@{invite.toUsername} için {invite.rematchOf ? 'rövanş' : 'maç'} isteği bekliyor.</span>
             <button type="button" disabled={busy}
-              onClick={() => respondToInvite(invite.id, 'cancel')}>İptal et</button>
+                    onClick={() => respondToInvite(invite.id, 'cancel')}>İptal et</button>
           </div>)}
           {lobby?.incoming.map(invite => <div className="battle-invite" key={invite.id}>
             <strong>@{invite.fromUsername} {invite.rematchOf ? 'rövanş' : 'maç'} istiyor.</strong>
             <div className="battle-invite-actions">
               <button type="button" disabled={busy || !canAcceptInvite}
-                onClick={() => respondToInvite(invite.id, 'accept')}>Kabul et</button>
+                      onClick={() => respondToInvite(invite.id, 'accept')}>Kabul et</button>
               <button type="button" disabled={busy}
-                onClick={() => respondToInvite(invite.id, 'decline')}>Reddet</button>
+                      onClick={() => respondToInvite(invite.id, 'decline')}>Reddet</button>
             </div>
             {!canAcceptInvite && <small>Önce mevcut aramayı veya maçı bitir.</small>}
           </div>)}
@@ -520,7 +562,7 @@ export default function BattleOnlineApp() {
           <h2>Rakibini bul</h2>
           <p>Başka bir cihazdan Battle açan oyuncuyla eşleşeceksin.</p>
           <button type="button" className="primary-button" disabled={busy}
-            onClick={() => void search()}>Rakip ara</button>
+                  onClick={() => void search()}>Rakip ara</button>
         </div> : match.status === 'WAITING' ? <div className="battle-lobby">
           <h2>Rakip aranıyor…</h2>
           <p>10 saniye içinde oyuncu bulunmazsa Orbit Bot ile maç başlayacak.</p>
@@ -528,41 +570,41 @@ export default function BattleOnlineApp() {
         </div> : <>
           <div className="battle-scores">
             {match.scores.map((score, seat) => <div key={seat}
-              className={`battle-score battle-score--seat-${seat} ${playing && match.turnSeat === seat
-                ? 'battle-score--active' : ''}`}>
+                                                    className={`battle-score battle-score--seat-${seat} ${playing && match.turnSeat === seat
+                                                        ? 'battle-score--active' : ''}`}>
               <span>{seat === match.yourSeat ? 'Sen'
-                : match.opponentUsername === 'Orbit Bot' ? 'Orbit Bot'
-                  : match.opponentUsername ? `@${match.opponentUsername}` : 'Rakip'}</span>
+                  : match.opponentUsername === 'Orbit Bot' ? 'Orbit Bot'
+                      : match.opponentUsername ? `@${match.opponentUsername}` : 'Rakip'}</span>
               <strong>{score}</strong>
               {playing && match.turnSeat === seat && <small>{match.bonusTurn
-                ? (seat === match.yourSeat ? 'Ek tur sende' : 'Rakip ek turda')
-                : (seat === match.yourSeat ? 'Sıra sende' : 'Sıra rakipte')}</small>}
+                  ? (seat === match.yourSeat ? 'Ek tur sende' : 'Rakip ek turda')
+                  : (seat === match.yourSeat ? 'Sıra sende' : 'Sıra rakipte')}</small>}
             </div>)}
           </div>
           <div className="battle-turns"><span>Hamle</span>
             <strong>{match.turnsPlayed}</strong></div>
           {match.status === 'FINISHED' && <div className="battle-result" role="status">
             <h2>{match.forfeitedSeat != null
-              ? match.finishReason === 'RESIGNED'
-                ? match.forfeitedSeat === match.yourSeat ? 'Maçtan çekildin'
-                  : 'Rakip maçtan çekildi, kazandın!'
-                : match.finishReason === 'TIMEOUT_STREAK'
-                  ? match.forfeitedSeat === match.yourSeat ? 'Üç tur kaçırdın, kaybettin'
-                    : 'Rakip üç tur kaçırdı, kazandın!'
-                : match.forfeitedSeat === match.yourSeat ? 'Bağlantın kesildi, kaybettin'
-                  : 'Rakip dönmedi, kazandın!'
-              : winner === -1 ? 'Berabere!' : winner === match.yourSeat
-                ? 'Kazandın!' : 'Rakip kazandı'}</h2>
+                ? match.finishReason === 'RESIGNED'
+                    ? match.forfeitedSeat === match.yourSeat ? 'Maçtan çekildin'
+                        : 'Rakip maçtan çekildi, kazandın!'
+                    : match.finishReason === 'TIMEOUT_STREAK'
+                        ? match.forfeitedSeat === match.yourSeat ? 'Üç tur kaçırdın, kaybettin'
+                            : 'Rakip üç tur kaçırdı, kazandın!'
+                        : match.forfeitedSeat === match.yourSeat ? 'Bağlantın kesildi, kaybettin'
+                            : 'Rakip dönmedi, kazandın!'
+                : winner === -1 ? 'Berabere!' : winner === match.yourSeat
+                    ? 'Kazandın!' : 'Rakip kazandı'}</h2>
             {match.finishReason === 'TIMEOUT_STREAK' &&
-              <p>Bir oyuncunun üç turunda süre dolduğu için maç bitti.</p>}
+                <p>Bir oyuncunun üç turunda süre dolduğu için maç bitti.</p>}
             <div className="battle-result-actions">
               <button type="button" className="primary-button" disabled={busy}
-                onClick={rematch}>Tekrar oyna</button>
+                      onClick={rematch}>Tekrar oyna</button>
               <button type="button" disabled={busy}
-                onClick={() => void search()}>Yeni rakip ara</button>
+                      onClick={() => void search()}>Yeni rakip ara</button>
             </div>
             {!!replayEvents.length && <button type="button" className="battle-replay-open"
-              onClick={() => setReplayOpen(true)}>Maç özetini aç</button>}
+                                              onClick={() => setReplayOpen(true)}>Maç özetini aç</button>}
           </div>}
         </>}
         {notice && <p className="battle-notice" role="status">{notice}</p>}
@@ -571,5 +613,36 @@ export default function BattleOnlineApp() {
       </aside>
     </main>
     {replayOverlay}
+    {playing && match && <div className="battle-emote-dock">
+      {activeReaction && <div key={activeReaction.key}
+                           className={`battle-emote-bubble ${activeReaction.kind === 'chat'
+                               ? 'battle-emote-bubble--chat' : ''} ${activeReaction.seat === match.yourSeat
+                               ? 'battle-emote-bubble--self' : 'battle-emote-bubble--opponent'}`}
+                           role="status" aria-live="polite">
+        <small>{activeReaction.seat === match.yourSeat ? 'Sen' : 'Rakip'}</small>
+        <span>{activeReaction.label}</span>
+      </div>}
+      {emoteOpen && <div className="battle-emote-picker" role="group" aria-label="Emoji veya hazır mesaj seç">
+        <div className="battle-emote-grid">{BATTLE_EMOTES.map(item => <button key={item.id} type="button"
+                                           disabled={emoteCooldown}
+                                           aria-label={item.id}
+                                           onClick={() => sendReaction('emote', item.id)}>
+          {item.label}
+        </button>)}</div>
+        <div className="battle-chat-presets" role="group" aria-label="Hazır mesajlar">
+          {BATTLE_CHAT_PRESETS.map(item => <button key={item.id} type="button"
+            disabled={emoteCooldown} onClick={() => sendReaction('chat', item.id)}>
+            {item.label}
+          </button>)}
+        </div>
+      </div>}
+      <button type="button" className="battle-emote-trigger"
+              aria-label="Emoji veya hazır mesaj gönder"
+              aria-expanded={emoteOpen}
+              disabled={emoteCooldown}
+              onClick={() => setEmoteOpen(open => !open)}>
+        😊
+      </button>
+    </div>}
   </div>;
 }

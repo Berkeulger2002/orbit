@@ -120,7 +120,26 @@ export const cancelBattleInvite = (session: Session, id: string) =>
   battleRequest<void>(`/invites/${encodeURIComponent(id)}/cancel`, session, 'POST');
 export const requestBattleRematch = (session: Session, matchId: string) =>
   battleRequest<RematchResult>(`/${encodeURIComponent(matchId)}/rematch`, session, 'POST');
+export const BATTLE_EMOTES = [
+  { id: 'thumbs_up', label: '👍' },
+  { id: 'fire', label: '🔥' },
+  { id: 'clap', label: '👏' },
+  { id: 'think', label: '🤔' },
+  { id: 'gg', label: '🤝' },
+  { id: 'sweat', label: '😅' },
+] as const;
 
+export type BattleEmoteId = (typeof BATTLE_EMOTES)[number]['id'];
+export const BATTLE_CHAT_PRESETS = [
+  { id: 'hello', label: 'Merhaba!' },
+  { id: 'nice_move', label: 'İyi hamle!' },
+  { id: 'good_luck', label: 'Bol şans!' },
+  { id: 'good_game', label: 'Güzel oyun!' },
+  { id: 'repeat', label: 'Rövanş isterim' },
+
+] as const;
+
+export type BattleChatPresetId = (typeof BATTLE_CHAT_PRESETS)[number]['id'];
 export function battleSocketUrl(): string {
   const base = new URL(apiBase || window.location.origin, window.location.origin);
   base.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';

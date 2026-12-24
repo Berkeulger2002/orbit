@@ -1,7 +1,6 @@
 package com.bundle.orbit.battle;
 
 import com.bundle.orbit.auth.GuestAuthorizationService;
-import java.io.IOException;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -28,7 +27,26 @@ public class BattleSocketHandler extends TextWebSocketHandler {
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
-        if (session.getAttributes().containsKey("userId")) return;
+        Object existingUser = session.getAttributes().get("userId");
+        if (existingUser instanceof String userId) {
+            try {
+                var payload = json.readTree(message.getPayload());
+                if ("emote.send".equals(payload.path("type").asText())) {
+                    battle.sendEmote(
+                            userId,
+                            payload.path("matchId").asText(""),
+                            payload.path("emoteId").asText(""));
+                } else if ("chat.send".equals(payload.path("type").asText())) {
+                    battle.sendChat(
+                            userId,
+                            payload.path("matchId").asText(""),
+                            payload.path("messageId").asText(""));
+                }
+            } catch (RuntimeException ignored) {
+                // Geçersiz tepki mesajı bağlantıyı düşürmez.
+            }
+            return;
+        }
         try {
             var payload = json.readTree(message.getPayload());
             if (!"AUTH".equals(payload.path("type").asText())

@@ -29,6 +29,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -42,7 +43,16 @@ public class BattleService {
     private final BattleEvents events;
     private final BattleSettings settings;
     private final TransactionTemplate transaction;
-
+    private static final Duration REACTION_COOLDOWN = Duration.ofSeconds(3);
+    private static final Set<String> ALLOWED_EMOTES = Set.of(
+            "thumbs_up", "fire", "clap", "think", "gg", "sweat");
+    private static final Map<String, String> CHAT_PRESETS = Map.of(
+            "hello", "Merhaba!",
+            "nice_move", "İyi hamle!",
+            "good_luck", "Bol şans!",
+            "good_game", "Güzel oyun!",
+            "repeat", "Rövanş isterim");
+    private final ConcurrentHashMap<String, Instant> lastReactionAt = new ConcurrentHashMap<>();
     public BattleService(MongoTemplate mongo, BattleLevel battleLevel,
                          BattleEvents events, BattleSettings settings,
                          MongoTransactionManager transactionManager) {
@@ -65,7 +75,54 @@ public class BattleService {
                 new Document("userId", 1).append("puzzleHash", 1),
                 new IndexOptions().name("battle_player_puzzle_unique").unique(true));
     }
+    public void sendEmote(String userId, String matchId, String emoteId) {
+        if (matchId == null || matchId.isBlank() || !ALLOWED_EMOTES.contains(emoteId)) {
+            return;
+        }
+        BattleMatch match = mongo.findById(matchId, BattleMatch.class);
+        if (match == null || !"ACTIVE".equals(match.status())) {
+            return;
+        }
+        int seat = match.players().indexOf(userId);
+        if (seat < 0) {
+            return;
+        }
+        Instant now = Instant.now();
+        if (reserveReaction(matchId, userId, now)) {
+            events.emote(match.players(), seat, emoteId, now.toEpochMilli());
+        }
+    }
 
+    public void sendChat(String userId, String matchId, String messageId) {
+        String text = CHAT_PRESETS.get(messageId);
+        if (matchId == null || matchId.isBlank() || text == null) return;
+        BattleMatch match = mongo.findById(matchId, BattleMatch.class);
+        if (match == null || !"ACTIVE".equals(match.status())) return;
+        int seat = match.players().indexOf(userId);
+        if (seat < 0) return;
+        Instant now = Instant.now();
+        if (!reserveReaction(matchId, userId, now)) return;
+        try {
+            mongo.insert(new BattleChatMessage(UUID.randomUUID().toString(), matchId,
+                    userId, seat, messageId, text, now));
+        } catch (RuntimeException exception) {
+            lastReactionAt.remove(matchId + ":" + userId, now);
+            throw exception;
+        }
+        events.chat(match.players(), matchId, seat, messageId, now.toEpochMilli());
+    }
+
+    private boolean reserveReaction(String matchId, String userId, Instant now) {
+        boolean[] allowed = {false};
+        lastReactionAt.compute(matchId + ":" + userId, (ignored, previous) -> {
+            if (previous == null || !now.isBefore(previous.plus(REACTION_COOLDOWN))) {
+                allowed[0] = true;
+                return now;
+            }
+            return previous;
+        });
+        return allowed[0];
+    }
     public BattleView current(String userId) {
         reconnected(userId);
         BattleMatch match = openFor(userId);

@@ -31,19 +31,34 @@ public class BattleEvents {
         }
         return false;
     }
-
+    public void emote(List<String> players, int seat, String emoteId, long at) {
+        String payload = "{\"type\":\"emote.sent\",\"seat\":" + seat
+                + ",\"emoteId\":\"" + emoteId + "\",\"at\":" + at + "}";
+        sendToPlayers(players, payload);
+    }
+    public void chat(List<String> players, String matchId, int seat,
+                     String messageId, long at) {
+        String payload = "{\"type\":\"chat.sent\",\"matchId\":\"" + matchId
+                + "\",\"seat\":" + seat + ",\"messageId\":\"" + messageId
+                + "\",\"at\":" + at + "}";
+        sendToPlayers(players, payload);
+    }
     public boolean isConnected(String userId) {
         Set<WebSocketSession> sessions = listeners.get(userId);
         return sessions != null && !sessions.isEmpty();
     }
 
     public void changed(List<String> players) {
+        sendToPlayers(players, "{\"type\":\"CHANGED\"}");
+    }
+
+    private void sendToPlayers(List<String> players, String payload) {
         for (String player : players) {
             for (WebSocketSession session : listeners.getOrDefault(player, Set.of())) {
                 try {
                     synchronized (session) {
                         if (session.isOpen()) {
-                            session.sendMessage(new TextMessage("{\"type\":\"CHANGED\"}"));
+                            session.sendMessage(new TextMessage(payload));
                         }
                     }
                 } catch (IOException exception) {
